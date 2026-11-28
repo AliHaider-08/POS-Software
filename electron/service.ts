@@ -1,0 +1,1729 @@
+import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { z } from "zod";
+import * as V from "../shared/validation";
+import type { Row, User } from "../shared/types";
+import type { DB } from "./database";
+
+const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+export const hashPassword = (password: string) => {
+  const salt = randomBytes(16).toString("hex");
+  return `${salt}:${scryptSync(password, salt, 64).toString("hex")}`;
+};
+export function verifyPassword(password: string, hash: string) {
+  const [salt, value] = hash.split(":");
+  if (!salt || !value) return false;
+  const expected = Buffer.from(value, "hex");
+  const actual = scryptSync(password, salt, 64);
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
+}
+export class StoreService {
+  user: User | null = null;
+  private failures = new Map<string, { count: number; until: number }>();
+  private financeAccess: {
+    token: string;
+    userId: number;
+    expiresAt: number;
+    passwordHash: string;
+  } | null = null;
+  constructor(public db: DB) {}
+  all(sql: string, ...args: any[]): Row[] {
+    return this.db.prepare(sql).all(...args) as Row[];
+  }
+  one(sql: string, ...args: any[]): Row {
+    return this.db.prepare(sql).get(...args) as Row;
+  }
+  run(sql: string, ...args: any[]) {
+    return this.db.prepare(sql).run(...args);
+  }
+  audit(action: string, details: unknown) {
+    this.run(
+      "INSERT INTO audit_logs(user_id,action,details) VALUES(?,?,?)",
+      this.user?.id ?? null,
+      action,
+      JSON.stringify(details),
+    );
+  }
+  settings(): Row {
+    return Object.fromEntries(
+      this.all(
+        "SELECT * FROM settings WHERE key <> 'finance_password_hash'",
+      ).map((r) => [r.key, JSON.parse(r.value)]),
+    );
+  }
+  requireAdmin() {
+    this.requireUser();
+    if (this.user?.role !== "admin")
+      throw new Error("Administrator permission required.");
+  }
+  requireUser() {
+    if (!this.user) throw new Error("Please sign in.");
+    const row = this.one(
+      "SELECT u.active,r.name AS role FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=?",
+      this.user.id,
+    );
+    if (!row?.active) {
+      this.user = null;
+      throw new Error("Account disabled.");
+    }
+    this.user.role = row.role;
+  }
+  cash(amount: number, type: string, reference: string, method = "Cash") {
+    if (!amount || method !== "Cash") return;
+    const session = this.one(
+      "SELECT * FROM cash_sessions WHERE closed_at IS NULL",
+    );
+    if (!session)
+      throw new Error(
+        "Open the cash register before recording a cash transaction.",
+      );
+    this.run(
+      "INSERT INTO cash_movements(session_id,amount,type,reference,user_id) VALUES(?,?,?,?,?)",
+      session.id,
+      amount,
+      type,
+      reference,
+      this.user!.id,
+    );
+  }
+  method(method: string) {
+    if (!(this.settings().payment_methods as string[]).includes(method))
+      throw new Error("Select a configured payment method.");
+  }
+  invoice(prefix: string, table: "sales" | "purchases" | "sale_returns") {
+    const next = this.one(`SELECT COALESCE(MAX(id),0)+1 AS n FROM ${table}`).n;
+    return `${prefix}-${today().replaceAll("-", "")}-${String(next).padStart(6, "0")}`;
+  }
+  move(
+    product: number,
+    batch: number,
+    qty: number,
+    type: string,
+    ref: string,
+    note = "",
+    costChange = 0,
+  ) {
+    this.run(
+      "INSERT INTO inventory_movements(product_id,batch_id,quantity,type,reference,note,user_id,cost_change) VALUES(?,?,?,?,?,?,?,?)",
+      product,
+      batch,
+      qty,
+      type,
+      ref,
+      note,
+      this.user!.id,
+      costChange,
+    );
+  }
+  status() {
+    return {
+      initialized: !!this.one("SELECT id FROM users LIMIT 1"),
+      user: this.user,
+    };
+  }
+  setup(payload: unknown) {
+    const data = V.account.parse(payload);
+    return this.db.transaction(() => {
+      if (this.status().initialized)
+        throw new Error("Administrator already configured.");
+      this.run(
+        "INSERT INTO users(username,name,password_hash,role_id) VALUES(?,?,?,1)",
+        data.username,
+        data.name,
+        hashPassword(data.password),
+      );
+      this.audit("setup", { username: data.username });
+      return this.login(data);
+    })();
+  }
+  login(payload: unknown) {
+    const data = V.credentials.parse(payload);
+    const key = data.username.toLowerCase();
+    const attempt = this.failures.get(key);
+    if (attempt && attempt.until > Date.now())
+      throw new Error("Too many attempts. Try again in a minute.");
+    const row = this.one(
+      "SELECT u.*,r.name AS role FROM users u JOIN roles r ON r.id=u.role_id WHERE u.username=? COLLATE NOCASE",
+      data.username,
+    );
+    if (!row?.active || !verifyPassword(data.password, row.password_hash)) {
+      const count = (attempt?.count || 0) + 1;
+      this.failures.set(key, {
+        count,
+        until: count >= 5 ? Date.now() + 60_000 : 0,
+      });
+      this.audit("login_failed", { username: data.username });
+      throw new Error("Incorrect username or password.");
+    }
+    this.failures.delete(key);
+    this.financeAccess = null;
+    this.user = {
+      id: row.id,
+      username: row.username,
+      name: row.name,
+      role: row.role,
+    };
+    this.audit("login", {});
+    return this.user;
+  }
+  products() {
+    return this.all(
+      `SELECT p.*,c.name AS category,u.name AS unit,COALESCE(br.name,'') AS brand,COALESCE((SELECT code FROM barcodes WHERE product_id=p.id LIMIT 1),'') AS barcode,COALESCE((SELECT SUM(remaining) FROM product_batches b WHERE b.product_id=p.id AND b.status='available'),0) AS stock,COALESCE((SELECT SUM(remaining) FROM product_batches b WHERE b.product_id=p.id AND b.status='available' AND (b.expiry_date IS NULL OR b.expiry_date>=date('now','localtime'))),0) AS sellable_stock FROM products p JOIN categories c ON c.id=p.category_id JOIN units u ON u.id=p.unit_id LEFT JOIN brands br ON br.id=p.brand_id ORDER BY p.name`,
+    );
+  }
+  saveProduct(payload: unknown) {
+    this.requireAdmin();
+    const p = V.product.parse(payload);
+    return this.db.transaction(() => {
+      let brandId: number | null = null;
+      if (p.brand) {
+        this.run("INSERT OR IGNORE INTO brands(name) VALUES(?)", p.brand);
+        brandId = this.one("SELECT id FROM brands WHERE name=?", p.brand).id;
+      }
+      const values = [
+        p.name,
+        p.category_id,
+        brandId,
+        p.unit_id,
+        p.purchase_price,
+        p.selling_price,
+        p.min_stock,
+        Number(p.expiry_tracking),
+        p.description,
+        Number(p.active),
+      ];
+      let productId = p.id;
+      if (productId) {
+        if (!this.one("SELECT id FROM products WHERE id=?", productId))
+          throw new Error("Product not found.");
+        this.run(
+          "UPDATE products SET name=?,category_id=?,brand_id=?,unit_id=?,purchase_price=?,selling_price=?,min_stock=?,expiry_tracking=?,description=?,active=? WHERE id=?",
+          ...values,
+          productId,
+        );
+      } else
+        productId = Number(
+          this.run(
+            "INSERT INTO products(name,category_id,brand_id,unit_id,purchase_price,selling_price,min_stock,expiry_tracking,description,active) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            ...values,
+          ).lastInsertRowid,
+        );
+      this.run("DELETE FROM barcodes WHERE product_id=?", productId);
+      if (p.barcode)
+        this.run(
+          "INSERT INTO barcodes(product_id,code) VALUES(?,?)",
+          productId,
+          p.barcode,
+        );
+      this.audit("product_saved", { id: productId });
+      return productId;
+    })();
+  }
+  completePurchase(payload: unknown) {
+    this.requireAdmin();
+    const p = V.purchase.parse(payload);
+    return this.db.transaction(() => {
+      const existing = this.one(
+        "SELECT id FROM purchases WHERE request_id=?",
+        p.request_id,
+      );
+      if (existing) return existing.id;
+      this.method(p.payment_method);
+      if (!this.one("SELECT id FROM suppliers WHERE id=?", p.supplier_id))
+        throw new Error("Supplier not found.");
+      if (p.date > today())
+        throw new Error("Purchase date cannot be in the future.");
+      let total = 0;
+      for (const item of p.items) {
+        const product = this.one(
+          "SELECT * FROM products WHERE id=? AND active=1",
+          item.product_id,
+        );
+        if (!product) throw new Error("Product unavailable.");
+        if (product.expiry_tracking && !item.expiry_date)
+          throw new Error(`Expiry date required for ${product.name}.`);
+        if (item.expiry_date && item.expiry_date < p.date)
+          throw new Error("Expiry cannot precede purchase date.");
+        total += V.rounded(item.unit_cost, item.quantity);
+      }
+      if (p.paid > total)
+        throw new Error("Paid amount exceeds purchase total.");
+      const invoice = this.invoice("PUR", "purchases");
+      const purchaseId = Number(
+        this.run(
+          "INSERT INTO purchases(invoice,supplier_id,date,total,paid,reference,payment_method,user_id,request_id) VALUES(?,?,?,?,?,?,?,?,?)",
+          invoice,
+          p.supplier_id,
+          p.date,
+          total,
+          p.paid,
+          p.reference,
+          p.payment_method,
+          this.user!.id,
+          p.request_id,
+        ).lastInsertRowid,
+      );
+      for (const item of p.items) {
+        const batch = Number(
+          this.run(
+            "INSERT INTO product_batches(product_id,purchase_id,batch_number,purchase_date,expiry_date,received,remaining,unit_cost,supplier_id,cost_remaining) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            item.product_id,
+            purchaseId,
+            item.batch_number,
+            p.date,
+            item.expiry_date,
+            item.quantity,
+            item.quantity,
+            item.unit_cost,
+            p.supplier_id,
+            V.rounded(item.unit_cost, item.quantity),
+          ).lastInsertRowid,
+        );
+        this.run(
+          "INSERT INTO purchase_items(purchase_id,product_id,batch_id,quantity,unit_cost,total) VALUES(?,?,?,?,?,?)",
+          purchaseId,
+          item.product_id,
+          batch,
+          item.quantity,
+          item.unit_cost,
+          V.rounded(item.unit_cost, item.quantity),
+        );
+        this.run(
+          "UPDATE products SET purchase_price=? WHERE id=?",
+          item.unit_cost,
+          item.product_id,
+        );
+        this.move(
+          item.product_id,
+          batch,
+          item.quantity,
+          "purchase",
+          invoice,
+          "",
+          V.rounded(item.unit_cost, item.quantity),
+        );
+      }
+      this.run(
+        "UPDATE suppliers SET balance=balance+? WHERE id=?",
+        total - p.paid,
+        p.supplier_id,
+      );
+      if (p.paid)
+        this.run(
+          "INSERT INTO payments(kind,supplier_id,purchase_id,amount,payment_method,user_id) VALUES('purchase',?,?,?,?,?)",
+          p.supplier_id,
+          purchaseId,
+          p.paid,
+          p.payment_method,
+          this.user!.id,
+        );
+      this.cash(-p.paid, "purchase", invoice, p.payment_method);
+      this.audit("purchase_completed", { id: purchaseId, total });
+      return purchaseId;
+    })();
+  }
+  completeSale(payload: unknown) {
+    const p = V.sale.parse(payload);
+    return this.db.transaction(() => {
+      const existing = this.one(
+        "SELECT id,user_id FROM sales WHERE request_id=?",
+        p.request_id,
+      );
+      if (existing) {
+        if (this.user!.role !== "admin" && existing.user_id !== this.user!.id)
+          throw new Error("This sale belongs to another cashier.");
+        return this.saleDetail(existing.id);
+      }
+      const settings = this.settings();
+      this.method(p.payment_method);
+      const productIds = new Set<number>();
+      const computed = p.items.map((item) => {
+        if (productIds.has(item.product_id))
+          throw new Error("Combine duplicate product lines.");
+        productIds.add(item.product_id);
+        const product = this.one(
+          "SELECT * FROM products WHERE id=? AND active=1",
+          item.product_id,
+        );
+        if (!product) throw new Error("Product unavailable.");
+        if (
+          this.user!.role !== "admin" &&
+          item.unit_price !== product.selling_price &&
+          !settings.allow_cashier_price
+        )
+          throw new Error("Price override requires permission.");
+        if (
+          this.user!.role !== "admin" &&
+          (item.discount || p.discount) &&
+          !settings.allow_cashier_discount
+        )
+          throw new Error("Discount requires permission.");
+        const amount = V.rounded(item.unit_price, item.quantity);
+        if (item.discount > amount)
+          throw new Error("Item discount exceeds amount.");
+        const batches = this.all(
+          "SELECT * FROM product_batches WHERE product_id=? AND status='available' AND remaining>0 AND (expiry_date IS NULL OR expiry_date>=?) ORDER BY expiry_date IS NULL,expiry_date,purchase_date,id",
+          item.product_id,
+          today(),
+        );
+        let needed = item.quantity;
+        let cost = 0;
+        const allocated: Row[] = [];
+        for (const batch of batches) {
+          const qty = Math.min(batch.remaining, needed);
+          if (qty) {
+            const c = V.prorate(batch.cost_remaining, qty, batch.remaining);
+            allocated.push({ batch_id: batch.id, quantity: qty, cost: c });
+            cost += c;
+            needed -= qty;
+          }
+          if (!needed) break;
+        }
+        if (needed)
+          throw new Error(
+            `Insufficient eligible stock for ${product.name}. Expired or quarantined stock cannot be sold.`,
+          );
+        return {
+          ...item,
+          product_name: product.name,
+          total: amount - item.discount,
+          cost,
+          allocated,
+        };
+      });
+      const subtotal = computed.reduce((s, i) => s + i.total, 0);
+      if (p.discount > subtotal)
+        throw new Error("Invoice discount exceeds subtotal.");
+      const total = subtotal - p.discount;
+      const paid = Math.min(total, p.received);
+      if (
+        p.customer_id &&
+        !this.one("SELECT id FROM customers WHERE id=?", p.customer_id)
+      )
+        throw new Error("Customer not found.");
+      if (paid < total) {
+        if (!p.customer_id)
+          throw new Error("Select a registered customer for a credit sale.");
+        if (this.user!.role !== "admin" && !settings.allow_cashier_credit)
+          throw new Error("Credit sale requires permission.");
+      }
+      if (p.received > total && p.payment_method !== "Cash")
+        throw new Error("Non-cash payments must not exceed the total.");
+      const invoice = this.invoice("SAL", "sales");
+      const cost = computed.reduce((s, i) => s + i.cost, 0);
+      const saleId = Number(
+        this.run(
+          "INSERT INTO sales(invoice,customer_id,user_id,subtotal,discount,total,cost,paid,payment_method,request_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
+          invoice,
+          p.customer_id,
+          this.user!.id,
+          subtotal,
+          p.discount,
+          total,
+          cost,
+          paid,
+          p.payment_method,
+          p.request_id,
+        ).lastInsertRowid,
+      );
+      let assignedDiscount = 0;
+      computed.forEach((item, index) => {
+        const share =
+          index === computed.length - 1
+            ? p.discount - assignedDiscount
+            : Number(
+                (BigInt(p.discount) * BigInt(item.total)) /
+                  BigInt(subtotal || 1),
+              );
+        assignedDiscount += share;
+        const itemId = Number(
+          this.run(
+            "INSERT INTO sale_items(sale_id,product_id,product_name,quantity,unit_price,discount,total,cost) VALUES(?,?,?,?,?,?,?,?)",
+            saleId,
+            item.product_id,
+            item.product_name,
+            item.quantity,
+            item.unit_price,
+            item.discount + share,
+            item.total - share,
+            item.cost,
+          ).lastInsertRowid,
+        );
+        for (const allocation of item.allocated) {
+          this.run(
+            "UPDATE product_batches SET remaining=remaining-?,cost_remaining=cost_remaining-? WHERE id=?",
+            allocation.quantity,
+            allocation.cost,
+            allocation.batch_id,
+          );
+          this.run(
+            "INSERT INTO sale_allocations(sale_item_id,batch_id,quantity,cost) VALUES(?,?,?,?)",
+            itemId,
+            allocation.batch_id,
+            allocation.quantity,
+            allocation.cost,
+          );
+          this.move(
+            item.product_id,
+            allocation.batch_id,
+            -allocation.quantity,
+            "sale",
+            invoice,
+            "",
+            -allocation.cost,
+          );
+        }
+      });
+      if (p.customer_id)
+        this.run(
+          "UPDATE customers SET balance=balance+? WHERE id=?",
+          total - paid,
+          p.customer_id,
+        );
+      if (paid)
+        this.run(
+          "INSERT INTO payments(kind,customer_id,sale_id,amount,payment_method,user_id) VALUES('sale',?,?,?,?,?)",
+          p.customer_id,
+          saleId,
+          paid,
+          p.payment_method,
+          this.user!.id,
+        );
+      this.run(
+        "UPDATE sales SET received=?,change_due=? WHERE id=?",
+        p.received,
+        Math.max(0, p.received - total),
+        saleId,
+      );
+      this.cash(paid, "sale", invoice, p.payment_method);
+      if (p.held_id) {
+        if (
+          !this.run(
+            "DELETE FROM held_sales WHERE id=? AND user_id=?",
+            p.held_id,
+            this.user!.id,
+          ).changes
+        )
+          throw new Error(
+            "Held bill is unavailable or belongs to another cashier.",
+          );
+      }
+      this.audit("sale_completed", { id: saleId, total, cost });
+      return this.saleDetail(saleId);
+    })();
+  }
+  saleDetail(id: number): Row {
+    const sale = this.one(
+      "SELECT s.*,u.name AS cashier,c.name AS customer FROM sales s JOIN users u ON u.id=s.user_id LEFT JOIN customers c ON c.id=s.customer_id WHERE s.id=?",
+      id,
+    );
+    if (!sale) throw new Error("Invoice not found.");
+    return {
+      ...sale,
+      items: this.all("SELECT * FROM sale_items WHERE sale_id=?", id),
+      returns: this.all("SELECT * FROM sale_returns WHERE sale_id=?", id),
+      settings: this.settings(),
+    };
+  }
+  visibleSale(sale: Row): Row {
+    if (this.user?.role === "admin") return sale;
+    const { cost, ...publicSale } = sale;
+    if (sale.items)
+      publicSale.items = sale.items.map(({ cost, ...item }: Row) => item);
+    if (sale.returns)
+      publicSale.returns = sale.returns.map((row: Row) =>
+        this.visibleSale(row),
+      );
+    if (sale.settings)
+      publicSale.settings = Object.fromEntries(
+        Object.entries(sale.settings).filter(
+          ([key]) => !key.includes("backup"),
+        ),
+      );
+    return publicSale;
+  }
+  completeReturn(payload: unknown) {
+    this.requireAdmin();
+    const p = V.returns.parse(payload);
+    return this.db.transaction(() => {
+      this.method(p.payment_method);
+      const sale = this.saleDetail(p.sale_id);
+      const unique = new Set<number>();
+      let total = 0;
+      let totalCost = 0;
+      const lines = p.items.map((item) => {
+        if (unique.has(item.sale_item_id))
+          throw new Error("Duplicate return line.");
+        unique.add(item.sale_item_id);
+        const original = sale.items.find(
+          (i: Row) => i.id === item.sale_item_id,
+        );
+        if (!original || item.quantity > original.quantity - original.returned)
+          throw new Error("Return quantity exceeds unreturned quantity.");
+        const cumulative = original.returned + item.quantity;
+        const refund =
+          V.prorate(original.total, cumulative, original.quantity) -
+          V.prorate(original.total, original.returned, original.quantity);
+        const cost =
+          V.prorate(original.cost, cumulative, original.quantity) -
+          V.prorate(original.cost, original.returned, original.quantity);
+        total += refund;
+        totalCost += cost;
+        return { ...item, original, refund, cost };
+      });
+      const previous = this.one(
+        "SELECT COALESCE(SUM(total),0) AS total FROM sale_returns WHERE sale_id=?",
+        sale.id,
+      ).total;
+      const creditRefund = Math.min(
+        total,
+        Math.max(0, sale.total - sale.paid - previous),
+        sale.customer_id
+          ? this.one(
+              "SELECT balance FROM customers WHERE id=?",
+              sale.customer_id,
+            ).balance
+          : 0,
+      );
+      const cashRefund = total - creditRefund;
+      const invoice = this.invoice("RET", "sale_returns");
+      const returnId = Number(
+        this.run(
+          "INSERT INTO sale_returns(invoice,sale_id,total,cost,cash_refund,credit_refund,payment_method,reason,user_id) VALUES(?,?,?,?,?,?,?,?,?)",
+          invoice,
+          sale.id,
+          total,
+          totalCost,
+          cashRefund,
+          creditRefund,
+          p.payment_method,
+          p.reason,
+          this.user!.id,
+        ).lastInsertRowid,
+      );
+      for (const line of lines) {
+        const original = line.original;
+        const expired = this.one(
+          "SELECT COUNT(*) AS n FROM sale_allocations a JOIN product_batches b ON b.id=a.batch_id WHERE a.sale_item_id=? AND b.expiry_date<?",
+          original.id,
+          today(),
+        ).n;
+        if (line.restock && expired)
+          throw new Error("Expired returns must remain quarantined.");
+        const batch = Number(
+          this.run(
+            "INSERT INTO product_batches(product_id,batch_number,purchase_date,expiry_date,received,remaining,unit_cost,status,cost_remaining) VALUES(?,?,?,?,?,?,?,?,?)",
+            original.product_id,
+            invoice,
+            today(),
+            this.one(
+              "SELECT MIN(b.expiry_date) AS expiry FROM sale_allocations a JOIN product_batches b ON b.id=a.batch_id WHERE a.sale_item_id=?",
+              original.id,
+            ).expiry,
+            line.quantity,
+            line.quantity,
+            V.prorate(line.cost, 1000, line.quantity),
+            line.restock ? "available" : "quarantine",
+            line.cost,
+          ).lastInsertRowid,
+        );
+        this.run(
+          "INSERT INTO sale_return_items(return_id,sale_item_id,quantity,refund,cost,restock,batch_id) VALUES(?,?,?,?,?,?,?)",
+          returnId,
+          original.id,
+          line.quantity,
+          line.refund,
+          line.cost,
+          Number(line.restock),
+          batch,
+        );
+        this.run(
+          "UPDATE sale_items SET returned=returned+? WHERE id=?",
+          line.quantity,
+          original.id,
+        );
+        this.move(
+          original.product_id,
+          batch,
+          line.quantity,
+          line.restock ? "return_approved" : "return_quarantine",
+          invoice,
+          p.reason,
+          line.cost,
+        );
+      }
+      if (creditRefund)
+        this.run(
+          "UPDATE customers SET balance=balance-? WHERE id=?",
+          creditRefund,
+          sale.customer_id,
+        );
+      if (cashRefund)
+        this.run(
+          "INSERT INTO payments(kind,customer_id,sale_id,amount,payment_method,note,user_id) VALUES('refund',?,?,?,?,?,?)",
+          sale.customer_id,
+          sale.id,
+          cashRefund,
+          p.payment_method,
+          invoice,
+          this.user!.id,
+        );
+      this.cash(-cashRefund, "refund", invoice, p.payment_method);
+      this.audit("sale_return", { id: returnId, total });
+      return { id: returnId, total, cashRefund, creditRefund };
+    })();
+  }
+  dashboard() {
+    this.requireAdmin();
+    const sales = this.one(
+      "SELECT COALESCE(SUM(total),0) AS total,COALESCE(SUM(cost),0) AS cost,COUNT(*) AS count FROM sales WHERE date(created_at)=date('now','localtime')",
+    );
+    const refunds = this.one(
+      "SELECT COALESCE(SUM(total),0) AS total,COALESCE(SUM(cost),0) AS cost FROM sale_returns WHERE date(created_at)=date('now','localtime')",
+    );
+    const expenses = this.one(
+      "SELECT COALESCE(SUM(amount),0) AS total FROM expenses WHERE date=date('now','localtime') AND voided=0",
+    ).total;
+    const batches = this.batches();
+    const products = this.products();
+    return {
+      sales: sales.total - refunds.total,
+      expiry_days: this.settings().expiry_days,
+      backup_configured: !!this.settings().backup_directory,
+      sale_count: sales.count,
+      purchases: this.one(
+        "SELECT COALESCE(SUM(total),0) AS total FROM purchases WHERE date=date('now','localtime')",
+      ).total,
+      expenses,
+      products: products.filter((p) => p.active).length,
+      customers: this.one("SELECT COUNT(*) AS n FROM customers").n,
+      suppliers: this.one("SELECT COUNT(*) AS n FROM suppliers").n,
+      lowStock: products
+        .filter((p) => p.active && p.sellable_stock <= p.min_stock)
+        .map(({ purchase_price, ...product }) => product),
+      expiring: batches
+        .filter(
+          (b) =>
+            b.remaining > 0 &&
+            b.days_left !== null &&
+            b.days_left >= 0 &&
+            b.days_left <= this.settings().expiry_days,
+        )
+        .map(({ unit_cost, cost_remaining, ...batch }) => batch),
+      expired: batches
+        .filter(
+          (b) => b.remaining > 0 && b.days_left !== null && b.days_left < 0,
+        )
+        .map(({ unit_cost, cost_remaining, ...batch }) => batch),
+      recent: this.all(
+        "SELECT s.id,s.invoice,s.created_at,s.total,s.paid,s.payment_method,u.name AS cashier FROM sales s JOIN users u ON u.id=s.user_id ORDER BY s.id DESC LIMIT 6",
+      ),
+      chart: this.all(
+        "SELECT date(created_at) AS date,SUM(amount) AS sales FROM (SELECT created_at,total AS amount FROM sales UNION ALL SELECT created_at,-total FROM sale_returns) WHERE created_at>=date('now','localtime','-29 days') GROUP BY date(created_at) ORDER BY date",
+      ),
+      monthly: this.all(
+        "SELECT strftime('%Y-%m',created_at) AS date,SUM(amount) AS sales FROM (SELECT created_at,total AS amount FROM sales UNION ALL SELECT created_at,-total FROM sale_returns) WHERE created_at>=date('now','localtime','start of month','-11 months') GROUP BY strftime('%Y-%m',created_at) ORDER BY date",
+      ),
+      top: this.all(
+        "SELECT i.product_name,SUM(i.quantity-i.returned) AS quantity,SUM(i.total)-COALESCE((SELECT SUM(ri.refund) FROM sale_return_items ri JOIN sale_items si ON si.id=ri.sale_item_id WHERE si.product_id=i.product_id),0) AS revenue FROM sale_items i GROUP BY i.product_id ORDER BY quantity DESC LIMIT 5",
+      ),
+    };
+  }
+  private financePasswordHash(): string | null {
+    const setting = this.one(
+      "SELECT value FROM settings WHERE key='finance_password_hash'",
+    );
+    return setting ? JSON.parse(setting.value) : null;
+  }
+  financeStatus() {
+    this.requireAdmin();
+    return { configured: !!this.financePasswordHash() };
+  }
+  setFinancePassword(payload: unknown) {
+    this.requireAdmin();
+    const p = z
+      .object({
+        administrator_password: z.string().min(1).max(200),
+        privacy_password: z.string().min(10).max(200),
+      })
+      .parse(payload);
+    const key = `privacy-setup:${this.user!.id}`;
+    const attempt = this.failures.get(key);
+    if (attempt && attempt.until > Date.now())
+      throw new Error("Too many attempts. Try again in a minute.");
+    const user = this.one(
+      "SELECT password_hash FROM users WHERE id=?",
+      this.user!.id,
+    );
+    if (!verifyPassword(p.administrator_password, user.password_hash)) {
+      const count = (attempt?.count || 0) + 1;
+      this.failures.set(key, {
+        count,
+        until: count >= 5 ? Date.now() + 60_000 : 0,
+      });
+      this.audit("privacy_password_setup_failed", {});
+      throw new Error("Administrator password is incorrect.");
+    }
+    const passwordHash = hashPassword(p.privacy_password);
+    this.db.transaction(() => {
+      this.run(
+        "INSERT INTO settings(key,value) VALUES('finance_password_hash',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        JSON.stringify(passwordHash),
+      );
+      this.audit("privacy_password_changed", {});
+    })();
+    this.failures.delete(key);
+    this.failures.delete(`privacy:${this.user!.id}`);
+    this.financeAccess = null;
+    return { configured: true };
+  }
+  unlockFinance(payload: unknown) {
+    this.requireAdmin();
+    const p = z.object({ password: z.string().min(1).max(200) }).parse(payload);
+    const key = `privacy:${this.user!.id}`;
+    const attempt = this.failures.get(key);
+    if (attempt && attempt.until > Date.now())
+      throw new Error("Too many attempts. Try again in a minute.");
+    const passwordHash = this.financePasswordHash();
+    if (!passwordHash) throw new Error("Set your privacy password first.");
+    if (!verifyPassword(p.password, passwordHash)) {
+      const count = (attempt?.count || 0) + 1;
+      this.failures.set(key, {
+        count,
+        until: count >= 5 ? Date.now() + 60_000 : 0,
+      });
+      this.audit("privacy_unlock_failed", {});
+      throw new Error("Privacy password is incorrect.");
+    }
+    this.failures.delete(key);
+    const access = {
+      token: randomBytes(32).toString("base64url"),
+      userId: this.user!.id,
+      expiresAt: Date.now() + 5 * 60_000,
+      passwordHash,
+    };
+    this.audit("private_finances_opened", {});
+    this.financeAccess = access;
+    return { token: access.token, expiresAt: access.expiresAt };
+  }
+  private requireFinance(token: unknown) {
+    this.requireAdmin();
+    const access = this.financeAccess;
+    if (
+      !access ||
+      access.userId !== this.user!.id ||
+      access.expiresAt <= Date.now() ||
+      access.passwordHash !== this.financePasswordHash()
+    ) {
+      this.financeAccess = null;
+      throw new Error(
+        "Private finances are locked. Enter your privacy password.",
+      );
+    }
+    if (
+      typeof token !== "string" ||
+      Buffer.byteLength(token) !== Buffer.byteLength(access.token) ||
+      !timingSafeEqual(Buffer.from(token), Buffer.from(access.token))
+    )
+      throw new Error(
+        "Private finances are locked. Enter your privacy password.",
+      );
+  }
+  financeSummary(payload: unknown): Row {
+    const p = z
+      .object({
+        token: z.string().min(1).max(128),
+        period: z.enum(["daily", "monthly", "yearly"]),
+        date: V.date,
+      })
+      .parse(payload);
+    this.requireFinance(p.token);
+    let from = p.date,
+      to = p.date;
+    if (p.period === "monthly") {
+      from = p.date.slice(0, 7) + "-01";
+      const last = new Date(from + "T12:00:00");
+      last.setMonth(last.getMonth() + 1, 0);
+      to = `${last.getFullYear()}-${String(last.getMonth() + 1).padStart(2, "0")}-${String(last.getDate()).padStart(2, "0")}`;
+    } else if (p.period === "yearly") {
+      from = p.date.slice(0, 4) + "-01-01";
+      to = p.date.slice(0, 4) + "-12-31";
+    }
+    const profit = this.report({
+      type: "profit",
+      from,
+      to,
+      finance_token: p.token,
+    })[0];
+    const cash = this.cashStatus();
+    return {
+      period: p.period,
+      from,
+      to,
+      ...profit,
+      cash_available: cash.available,
+      register_open: !!cash.session,
+      customer_balance: this.one(
+        "SELECT COALESCE(SUM(balance),0) AS total FROM customers",
+      ).total,
+      supplier_balance: this.one(
+        "SELECT COALESCE(SUM(balance),0) AS total FROM suppliers",
+      ).total,
+      as_of: new Date().toISOString(),
+    };
+  }
+  batches() {
+    return this.all(
+      "SELECT b.*,p.name AS product,p.expiry_tracking,u.name AS unit,s.name AS supplier,CAST(julianday(b.expiry_date)-julianday(date('now','localtime')) AS INTEGER) AS days_left FROM product_batches b JOIN products p ON p.id=b.product_id JOIN units u ON u.id=p.unit_id LEFT JOIN suppliers s ON s.id=b.supplier_id ORDER BY b.expiry_date IS NULL,b.expiry_date,b.id",
+    );
+  }
+  cashStatus() {
+    const session = this.one(
+      "SELECT * FROM cash_sessions WHERE closed_at IS NULL",
+    );
+    return {
+      session: session || null,
+      available: session
+        ? session.opening +
+          this.one(
+            "SELECT COALESCE(SUM(amount),0) AS total FROM cash_movements WHERE session_id=?",
+            session.id,
+          ).total
+        : 0,
+      movements: session
+        ? this.all(
+            "SELECT * FROM cash_movements WHERE session_id=? ORDER BY id DESC",
+            session.id,
+          )
+        : [],
+      history: this.all(
+        "SELECT c.*,u.name AS cashier FROM cash_sessions c JOIN users u ON u.id=c.user_id ORDER BY c.id DESC LIMIT 30",
+      ),
+    };
+  }
+  saveParty(kind: "customers" | "suppliers", payload: unknown) {
+    this.requireAdmin();
+    const p = V.party.parse(payload);
+    return this.db.transaction(() => {
+      if (p.id) {
+        if (
+          !this.run(
+            `UPDATE ${kind} SET name=?,phone=?,address=? WHERE id=?`,
+            p.name,
+            p.phone,
+            p.address,
+            p.id,
+          ).changes
+        )
+          throw new Error("Record not found.");
+      } else
+        p.id = Number(
+          this.run(
+            `INSERT INTO ${kind}(name,phone,address,opening_balance,balance) VALUES(?,?,?,?,?)`,
+            p.name,
+            p.phone,
+            p.address,
+            p.opening_balance,
+            p.opening_balance,
+          ).lastInsertRowid,
+        );
+      this.audit(`${kind}_saved`, { id: p.id });
+      return p.id;
+    })();
+  }
+  recordPayment(payload: unknown) {
+    this.requireAdmin();
+    const p = V.payment.parse(payload);
+    const table = p.kind === "customer" ? "customers" : "suppliers";
+    this.method(p.payment_method);
+    return this.db.transaction(() => {
+      const party = this.one(`SELECT * FROM ${table} WHERE id=?`, p.party_id);
+      if (!party || p.amount > party.balance)
+        throw new Error("Payment exceeds outstanding balance.");
+      this.run(
+        `UPDATE ${table} SET balance=balance-? WHERE id=?`,
+        p.amount,
+        p.party_id,
+      );
+      this.run(
+        `INSERT INTO payments(kind,${p.kind}_id,amount,payment_method,note,user_id) VALUES(?,?,?,?,?,?)`,
+        p.kind,
+        p.party_id,
+        p.amount,
+        p.payment_method,
+        p.note,
+        this.user!.id,
+      );
+      this.cash(
+        p.kind === "customer" ? p.amount : -p.amount,
+        `${p.kind}_payment`,
+        party.name,
+        p.payment_method,
+      );
+      this.audit("payment_recorded", p);
+    })();
+  }
+  report(payload: unknown): Row[] {
+    this.requireAdmin();
+    const p = z
+      .object({
+        type: z.enum([
+          "sales",
+          "purchases",
+          "expenses",
+          "stock",
+          "movements",
+          "customers",
+          "suppliers",
+          "profit",
+          "returns",
+          "cash",
+          "low-stock",
+          "expired",
+          "expiring",
+          "damage",
+          "product-sales",
+          "category-sales",
+          "cashier-sales",
+          "payment-methods",
+          "customer-payments",
+          "supplier-payments",
+        ]),
+        from: V.date,
+        to: V.date,
+        finance_token: z.string().min(1).max(128).optional(),
+      })
+      .parse(payload);
+    if (p.from > p.to) throw new Error("Start date must precede end date.");
+    if (p.type === "profit" || p.finance_token)
+      this.requireFinance(p.finance_token);
+    const range = [p.from, p.to];
+    switch (p.type) {
+      case "sales":
+        return this.all(
+          `SELECT s.invoice,s.created_at,u.name AS cashier,c.name AS customer,s.total,${p.finance_token ? "s.cost,(s.total-s.cost) AS gross_profit," : ""}s.paid,s.payment_method FROM sales s JOIN users u ON u.id=s.user_id LEFT JOIN customers c ON c.id=s.customer_id WHERE date(s.created_at) BETWEEN ? AND ? ORDER BY s.id DESC`,
+          ...range,
+        );
+      case "purchases":
+        return this.all(
+          "SELECT p.invoice,p.date,s.name AS supplier,p.total,p.paid,(p.total-p.paid) AS credit,p.payment_method FROM purchases p JOIN suppliers s ON s.id=p.supplier_id WHERE p.date BETWEEN ? AND ? ORDER BY p.id DESC",
+          ...range,
+        );
+      case "expenses":
+        return this.all(
+          "SELECT date,category,description,amount,payment_method FROM expenses WHERE voided=0 AND date BETWEEN ? AND ? ORDER BY date DESC",
+          ...range,
+        );
+      case "stock":
+        return this.batches().map((b) => ({
+          product: b.product,
+          batch: b.batch_number,
+          expiry_date: b.expiry_date,
+          quantity: b.remaining,
+          status: b.status,
+          valuation: b.cost_remaining,
+        }));
+      case "low-stock":
+        return this.products()
+          .filter((p) => p.active && p.sellable_stock <= p.min_stock)
+          .map((p) => ({
+            product: p.name,
+            quantity: p.sellable_stock,
+            minimum_quantity: p.min_stock,
+          }));
+      case "expired":
+      case "expiring":
+        return this.batches()
+          .filter(
+            (b) =>
+              b.remaining > 0 &&
+              b.days_left !== null &&
+              (p.type === "expired"
+                ? b.days_left < 0
+                : b.days_left >= 0 &&
+                  b.days_left <= this.settings().expiry_days),
+          )
+          .map((b) => ({
+            product: b.product,
+            batch: b.batch_number,
+            expiry_date: b.expiry_date,
+            quantity: b.remaining,
+            status: b.status,
+          }));
+      case "damage":
+      case "movements":
+        return this.all(
+          `SELECT m.created_at,p.name AS product,b.batch_number,m.quantity,m.type,m.reference,m.note FROM inventory_movements m JOIN products p ON p.id=m.product_id JOIN product_batches b ON b.id=m.batch_id WHERE date(m.created_at) BETWEEN ? AND ? ${p.type === "damage" ? "AND m.type IN ('damage','wastage','expired')" : ""} ORDER BY m.id DESC`,
+          ...range,
+        );
+      case "customers":
+      case "suppliers":
+        return this.all(
+          `SELECT name,phone,opening_balance,balance FROM ${p.type} ORDER BY name`,
+        );
+      case "returns":
+        return this.all(
+          "SELECT r.invoice,s.invoice AS sale,r.created_at,r.total,r.cash_refund,r.credit_refund,r.reason FROM sale_returns r JOIN sales s ON s.id=r.sale_id WHERE date(r.created_at) BETWEEN ? AND ? ORDER BY r.id DESC",
+          ...range,
+        );
+      case "cash":
+        return this.all(
+          "SELECT opened_at,closed_at,opening,closing,expected,difference FROM cash_sessions WHERE date(opened_at) BETWEEN ? AND ? ORDER BY id DESC",
+          ...range,
+        );
+      case "customer-payments":
+      case "supplier-payments": {
+        const customer = p.type === "customer-payments";
+        return this.all(
+          `SELECT p.created_at,t.name,p.kind,p.amount,p.payment_method,p.note FROM payments p JOIN ${customer ? "customers" : "suppliers"} t ON t.id=p.${customer ? "customer" : "supplier"}_id WHERE date(p.created_at) BETWEEN ? AND ? ORDER BY p.id DESC`,
+          ...range,
+        );
+      }
+      case "payment-methods":
+        return this.all(
+          "SELECT payment_method,SUM(CASE WHEN kind IN ('sale','customer') THEN amount WHEN kind IN ('refund','purchase','supplier') THEN -amount END) AS net_amount FROM payments WHERE date(created_at) BETWEEN ? AND ? GROUP BY payment_method",
+          ...range,
+        );
+      case "product-sales":
+      case "category-sales":
+      case "cashier-sales": {
+        const expression =
+          p.type === "product-sales"
+            ? "e.product_name"
+            : p.type === "category-sales"
+              ? "c.name"
+              : "u.name";
+        return this.all(
+          `WITH events AS (
+             SELECT i.product_id,i.product_name,s.user_id,i.quantity,i.total AS revenue,i.cost FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE date(s.created_at) BETWEEN ? AND ?
+             UNION ALL
+             SELECT i.product_id,i.product_name,s.user_id,-ri.quantity,-ri.refund,-ri.cost FROM sale_return_items ri JOIN sale_returns r ON r.id=ri.return_id JOIN sale_items i ON i.id=ri.sale_item_id JOIN sales s ON s.id=i.sale_id WHERE date(r.created_at) BETWEEN ? AND ?
+           ) SELECT ${expression} AS name,SUM(e.quantity) AS quantity,SUM(e.revenue) AS revenue${p.finance_token ? ",SUM(e.cost) AS cost" : ""} FROM events e JOIN products p ON p.id=e.product_id JOIN categories c ON c.id=p.category_id JOIN users u ON u.id=e.user_id GROUP BY ${p.type === "product-sales" ? "e.product_id" : p.type === "category-sales" ? "c.id" : "u.id"} ORDER BY revenue DESC`,
+          ...range,
+          ...range,
+        );
+      }
+      case "profit": {
+        const s = this.one(
+          "SELECT COALESCE(SUM(total),0) AS revenue,COALESCE(SUM(cost),0) AS cost FROM sales WHERE date(created_at) BETWEEN ? AND ?",
+          ...range,
+        );
+        const r = this.one(
+          "SELECT COALESCE(SUM(total),0) AS total,COALESCE(SUM(cost),0) AS cost FROM sale_returns WHERE date(created_at) BETWEEN ? AND ?",
+          ...range,
+        );
+        const e = this.one(
+          "SELECT COALESCE(SUM(amount),0) AS total FROM expenses WHERE voided=0 AND date BETWEEN ? AND ?",
+          ...range,
+        ).total;
+        const losses = this.one(
+          "SELECT COALESCE(SUM(-m.cost_change),0) AS total FROM inventory_movements m JOIN product_batches b ON b.id=m.batch_id WHERE m.type IN ('damage','wastage','expired','adjustment','count') AND m.quantity<0 AND date(m.created_at) BETWEEN ? AND ?",
+          ...range,
+        ).total;
+        return [
+          {
+            revenue: s.revenue - r.total,
+            cost: s.cost - r.cost,
+            gross_profit: s.revenue - r.total - s.cost + r.cost,
+            expenses: e,
+            stock_loss: losses,
+            net_profit: s.revenue - r.total - s.cost + r.cost - e - losses,
+          },
+        ];
+      }
+    }
+  }
+  dispatch(action: string, payload: unknown = {}): any {
+    if (action === "status") return this.status();
+    if (action === "setup") return this.setup(payload);
+    if (action === "login") return this.login(payload);
+    this.requireUser();
+    switch (action) {
+      case "finance.status":
+        return this.financeStatus();
+      case "finance.password.set":
+        return this.setFinancePassword(payload);
+      case "finance.unlock":
+        return this.unlockFinance(payload);
+      case "finance.summary":
+        return this.financeSummary(payload);
+      case "finance.lock": {
+        this.requireAdmin();
+        const p = z
+          .object({ token: z.string().min(1).max(128) })
+          .parse(payload);
+        if (this.financeAccess?.token === p.token) this.financeAccess = null;
+        return;
+      }
+      case "category.delete": {
+        this.requireAdmin();
+        const p = V.id.parse(payload);
+        return this.db.transaction(() => {
+          if (
+            this.one(
+              "SELECT COUNT(*) AS n FROM products WHERE category_id=?",
+              p,
+            ).n
+          )
+            throw new Error(
+              "This category has products. Archive it instead to preserve the catalog.",
+            );
+          if (!this.run("DELETE FROM categories WHERE id=?", p).changes)
+            throw new Error("Category not found.");
+          this.audit("category_deleted", { id: p });
+        })();
+      }
+      case "logout":
+        this.audit("logout", {});
+        this.financeAccess = null;
+        this.user = null;
+        return;
+      case "catalog":
+        return {
+          products: this.products().map((product) => {
+            if (this.user!.role === "admin") return product;
+            const { purchase_price, ...visible } = product;
+            return visible;
+          }),
+          categories: this.all("SELECT * FROM categories ORDER BY name"),
+          units: this.all("SELECT * FROM units"),
+          customers: this.all(
+            "SELECT id,name,phone FROM customers ORDER BY name",
+          ),
+          settings: Object.fromEntries(
+            Object.entries(this.settings()).filter(
+              ([key]) => !key.includes("backup"),
+            ),
+          ),
+        };
+      case "dashboard":
+        return this.dashboard();
+      case "product.save":
+        return this.saveProduct(payload);
+      case "category.save": {
+        this.requireAdmin();
+        const p = z
+          .object({
+            id: V.id.optional(),
+            name: V.text,
+            active: z.boolean().default(true),
+          })
+          .parse(payload);
+        return this.db.transaction(() => {
+          if (p.id)
+            this.run(
+              "UPDATE categories SET name=?,active=? WHERE id=?",
+              p.name,
+              Number(p.active),
+              p.id,
+            );
+          else this.run("INSERT INTO categories(name) VALUES(?)", p.name);
+          this.audit("category_saved", p);
+        })();
+      }
+      case "sale.complete":
+        return this.visibleSale(this.completeSale(payload));
+      case "purchase.complete":
+        return this.completePurchase(payload);
+      case "sales": {
+        const rows = this.all(
+          "SELECT s.*,u.name AS cashier,c.name AS customer FROM sales s JOIN users u ON u.id=s.user_id LEFT JOIN customers c ON c.id=s.customer_id " +
+            (this.user!.role === "admin" ? "" : "WHERE s.user_id=? ") +
+            "ORDER BY s.id DESC",
+          ...(this.user!.role === "admin" ? [] : [this.user!.id]),
+        );
+        return rows.map((row) => this.visibleSale(row));
+      }
+      case "sale.detail": {
+        const p = V.id.parse(payload);
+        const sale = this.saleDetail(p);
+        if (this.user!.role !== "admin" && sale.user_id !== this.user!.id)
+          throw new Error("Permission denied.");
+        return this.visibleSale(sale);
+      }
+      case "return.complete":
+        return this.completeReturn(payload);
+      case "purchases":
+        this.requireAdmin();
+        return this.all(
+          "SELECT p.*,s.name AS supplier FROM purchases p JOIN suppliers s ON s.id=p.supplier_id ORDER BY p.id DESC",
+        );
+      case "purchase.detail": {
+        this.requireAdmin();
+        const p = V.id.parse(payload);
+        return {
+          ...this.one(
+            "SELECT p.*,s.name AS supplier FROM purchases p JOIN suppliers s ON s.id=p.supplier_id WHERE p.id=?",
+            p,
+          ),
+          items: this.all(
+            "SELECT i.*,p.name AS product,b.batch_number,b.expiry_date FROM purchase_items i JOIN products p ON p.id=i.product_id JOIN product_batches b ON b.id=i.batch_id WHERE i.purchase_id=?",
+            p,
+          ),
+        };
+      }
+      case "inventory":
+        this.requireAdmin();
+        return {
+          batches: this.batches(),
+          movements: this.all(
+            "SELECT m.*,p.name AS product,b.batch_number FROM inventory_movements m JOIN products p ON p.id=m.product_id JOIN product_batches b ON b.id=m.batch_id ORDER BY m.id DESC LIMIT 1000",
+          ),
+        };
+      case "inventory.adjust": {
+        this.requireAdmin();
+        const p = V.adjustment.parse(payload);
+        return this.db.transaction(() => {
+          const b = this.one(
+            "SELECT * FROM product_batches WHERE id=?",
+            p.batch_id,
+          );
+          if (!b || b.remaining + p.quantity < 0)
+            throw new Error("Adjustment would make stock negative.");
+          if (b.status === "closed")
+            throw new Error(
+              "This batch is closed. Receive a new batch instead.",
+            );
+          if (
+            p.reason !== "count" &&
+            p.reason !== "adjustment" &&
+            p.quantity > 0
+          )
+            throw new Error("Loss quantity must be negative.");
+          const costChange =
+            p.quantity < 0
+              ? -V.prorate(b.cost_remaining, -p.quantity, b.remaining)
+              : V.rounded(b.unit_cost, p.quantity);
+          this.run(
+            "UPDATE product_batches SET remaining=remaining+?,cost_remaining=cost_remaining+? WHERE id=?",
+            p.quantity,
+            costChange,
+            b.id,
+          );
+          this.move(
+            b.product_id,
+            b.id,
+            p.quantity,
+            p.reason,
+            "ADJ",
+            p.note,
+            costChange,
+          );
+          this.audit("stock_adjusted", p);
+        })();
+      }
+      case "inventory.approve": {
+        this.requireAdmin();
+        const p = z
+          .object({ id: V.id, note: z.string().trim().min(3).max(500) })
+          .parse(payload);
+        return this.db.transaction(() => {
+          const b = this.one(
+            "SELECT * FROM product_batches WHERE id=? AND status='quarantine'",
+            p.id,
+          );
+          if (!b || (b.expiry_date && b.expiry_date < today()))
+            throw new Error(
+              "Only inspected, unexpired quarantined stock can be approved.",
+            );
+          if (!b.remaining) throw new Error("This batch is depleted.");
+          const approved = Number(
+            this.run(
+              "INSERT INTO product_batches(product_id,batch_number,purchase_date,expiry_date,received,remaining,unit_cost,supplier_id,status,cost_remaining) VALUES(?,?,?,?,?,?,?,?,'available',?)",
+              b.product_id,
+              `${b.batch_number}-OK`,
+              b.purchase_date,
+              b.expiry_date,
+              b.remaining,
+              b.remaining,
+              b.unit_cost,
+              b.supplier_id,
+              b.cost_remaining,
+            ).lastInsertRowid,
+          );
+          this.run(
+            "UPDATE product_batches SET remaining=0,cost_remaining=0,status='closed' WHERE id=?",
+            p.id,
+          );
+          this.move(
+            b.product_id,
+            b.id,
+            -b.remaining,
+            "quarantine_release",
+            `INSPECT-${b.id}`,
+            p.note,
+            -b.cost_remaining,
+          );
+          this.move(
+            b.product_id,
+            approved,
+            b.remaining,
+            "quarantine_approved",
+            `INSPECT-${b.id}`,
+            p.note,
+            b.cost_remaining,
+          );
+          this.audit("quarantine_approved", p);
+        })();
+      }
+      case "customers":
+      case "suppliers":
+        this.requireAdmin();
+        return this.all(`SELECT * FROM ${action} ORDER BY name`);
+      case "customer.save":
+        return this.saveParty("customers", payload);
+      case "supplier.save":
+        return this.saveParty("suppliers", payload);
+      case "party.ledger": {
+        this.requireAdmin();
+        const p = z
+          .object({ kind: z.enum(["customer", "supplier"]), id: V.id })
+          .parse(payload);
+        return {
+          party: this.one(
+            `SELECT * FROM ${p.kind === "customer" ? "customers" : "suppliers"} WHERE id=?`,
+            p.id,
+          ),
+          transactions:
+            p.kind === "customer"
+              ? this.all(
+                  "SELECT invoice,created_at,total,paid FROM sales WHERE customer_id=? ORDER BY id DESC",
+                  p.id,
+                )
+              : this.all(
+                  "SELECT invoice,date AS created_at,total,paid FROM purchases WHERE supplier_id=? ORDER BY id DESC",
+                  p.id,
+                ),
+          payments: this.all(
+            `SELECT * FROM payments WHERE ${p.kind}_id=? ORDER BY id DESC`,
+            p.id,
+          ),
+          returns:
+            p.kind === "customer"
+              ? this.all(
+                  "SELECT r.* FROM sale_returns r JOIN sales s ON s.id=r.sale_id WHERE s.customer_id=?",
+                  p.id,
+                )
+              : [],
+        };
+      }
+      case "payment.record":
+        return this.recordPayment(payload);
+      case "expenses":
+        this.requireAdmin();
+        return this.all("SELECT * FROM expenses ORDER BY date DESC,id DESC");
+      case "expense.save": {
+        this.requireAdmin();
+        const p = V.expense.parse(payload);
+        this.method(p.payment_method);
+        return this.db.transaction(() => {
+          if (p.id) {
+            const old = this.one(
+              "SELECT * FROM expenses WHERE id=? AND voided=0",
+              p.id,
+            );
+            if (!old) throw new Error("Expense unavailable.");
+            this.cash(
+              old.amount,
+              "expense_reversal",
+              String(p.id),
+              old.payment_method,
+            );
+            this.run(
+              "UPDATE expenses SET category=?,amount=?,date=?,description=?,payment_method=? WHERE id=?",
+              p.category,
+              p.amount,
+              p.date,
+              p.description,
+              p.payment_method,
+              p.id,
+            );
+          } else
+            p.id = Number(
+              this.run(
+                "INSERT INTO expenses(category,amount,date,description,payment_method,user_id) VALUES(?,?,?,?,?,?)",
+                p.category,
+                p.amount,
+                p.date,
+                p.description,
+                p.payment_method,
+                this.user!.id,
+              ).lastInsertRowid,
+            );
+          this.cash(-p.amount, "expense", String(p.id), p.payment_method);
+          this.audit("expense_saved", p);
+        })();
+      }
+      case "expense.void": {
+        this.requireAdmin();
+        const p = V.id.parse(payload);
+        return this.db.transaction(() => {
+          const old = this.one(
+            "SELECT * FROM expenses WHERE id=? AND voided=0",
+            p,
+          );
+          if (!old) throw new Error("Expense unavailable.");
+          this.cash(old.amount, "expense_void", String(p), old.payment_method);
+          this.run("UPDATE expenses SET voided=1 WHERE id=?", p);
+          this.audit("expense_voided", { id: p });
+        })();
+      }
+      case "cash":
+        return this.cashStatus();
+      case "cash.open": {
+        const p = z.object({ opening: V.money }).parse(payload);
+        return this.db.transaction(() => {
+          this.run(
+            "INSERT INTO cash_sessions(user_id,opening) VALUES(?,?)",
+            this.user!.id,
+            p.opening,
+          );
+          this.audit("cash_opened", p);
+        })();
+      }
+      case "cash.close": {
+        const p = z.object({ closing: V.money }).parse(payload);
+        return this.db.transaction(() => {
+          const status = this.cashStatus();
+          if (!status.session) throw new Error("Register is not open.");
+          this.run(
+            "UPDATE cash_sessions SET closing=?,expected=?,difference=?,closed_at=datetime('now','localtime') WHERE id=?",
+            p.closing,
+            status.available,
+            p.closing - status.available,
+            status.session.id,
+          );
+          this.audit("cash_closed", { ...p, expected: status.available });
+        })();
+      }
+      case "cash.withdraw": {
+        this.requireAdmin();
+        const p = z
+          .object({ amount: V.money.refine((v) => v > 0), note: V.text })
+          .parse(payload);
+        return this.db.transaction(() => {
+          if (p.amount > this.cashStatus().available)
+            throw new Error("Withdrawal exceeds available cash.");
+          this.cash(-p.amount, "withdrawal", p.note);
+          this.audit("cash_withdrawal", p);
+        })();
+      }
+      case "held.list":
+        return this.all(
+          "SELECT * FROM held_sales WHERE user_id=? ORDER BY id DESC",
+          this.user!.id,
+        ).map((r) => ({ ...r, data: JSON.parse(r.data) }));
+      case "held.save": {
+        const p = z
+          .object({
+            id: V.id.optional(),
+            label: V.text,
+            items: V.sale.shape.items,
+            discount: V.money,
+            customer_id: V.id.nullable(),
+          })
+          .parse(payload);
+        return this.db.transaction(() => {
+          if (p.id)
+            this.run(
+              "UPDATE held_sales SET label=?,data=? WHERE id=? AND user_id=?",
+              p.label,
+              JSON.stringify(p),
+              p.id,
+              this.user!.id,
+            );
+          else
+            this.run(
+              "INSERT INTO held_sales(label,data,user_id) VALUES(?,?,?)",
+              p.label,
+              JSON.stringify(p),
+              this.user!.id,
+            );
+          this.audit("sale_held", { label: p.label });
+        })();
+      }
+      case "held.delete": {
+        const p = V.id.parse(payload);
+        this.run(
+          "DELETE FROM held_sales WHERE id=? AND user_id=?",
+          p,
+          this.user!.id,
+        );
+        this.audit("held_deleted", { id: p });
+        return;
+      }
+      case "reports":
+        return this.report(payload);
+      case "settings":
+        this.requireAdmin();
+        return this.settings();
+      case "settings.save": {
+        this.requireAdmin();
+        const p = z
+          .object({
+            business_name: V.text,
+            address: z.string().max(500),
+            phone: z.string().max(60),
+            receipt_width: z.enum(["58", "80"]),
+            receipt_footer: z.string().max(500),
+            printer: z.string().max(200),
+            payment_methods: z
+              .array(V.text)
+              .min(1)
+              .max(20)
+              .refine(
+                (v) => v.includes("Cash") && new Set(v).size === v.length,
+              ),
+            expiry_days: z.number().int().min(1).max(365),
+            allow_cashier_discount: z.boolean(),
+            allow_cashier_price: z.boolean(),
+            allow_cashier_credit: z.boolean(),
+            date_format: z.enum(["DD/MM/YYYY", "YYYY-MM-DD"]),
+            time_format: z.enum(["24h", "12h"]),
+            default_payment: V.text,
+            scanner_auto_focus: z.boolean().default(true),
+          })
+          .parse(payload);
+        if (!p.payment_methods.includes(p.default_payment))
+          throw new Error("Default payment method must be configured.");
+        return this.db.transaction(() => {
+          for (const [key, value] of Object.entries(p))
+            this.run(
+              "UPDATE settings SET value=? WHERE key=?",
+              JSON.stringify(value),
+              key,
+            );
+          this.audit("settings_saved", {});
+        })();
+      }
+      case "users":
+        this.requireAdmin();
+        return this.all(
+          "SELECT u.id,u.username,u.name,u.active,r.name AS role FROM users u JOIN roles r ON r.id=u.role_id ORDER BY u.id",
+        );
+      case "user.save": {
+        this.requireAdmin();
+        const p = V.account
+          .extend({
+            id: V.id.optional(),
+            password: z.string().max(200).default(""),
+            active: z.boolean().default(true),
+            administrator_password: z.string().max(200).default(""),
+          })
+          .parse(payload);
+        const previous = p.id
+          ? this.one("SELECT role_id,active FROM users WHERE id=?", p.id)
+          : null;
+        if (p.id && !previous) throw new Error("User account not found.");
+        const newRole = p.role === "admin" ? 1 : 2;
+        const privilegedChange =
+          (!p.id && newRole === 1) ||
+          !!(
+            previous &&
+            (previous.role_id === 1 || newRole === 1) &&
+            (p.password ||
+              previous.role_id !== newRole ||
+              previous.active !== Number(p.active))
+          );
+        if (privilegedChange) {
+          const key = `admin-user-change:${this.user!.id}`;
+          const attempt = this.failures.get(key);
+          if (attempt && attempt.until > Date.now())
+            throw new Error("Too many attempts. Try again in a minute.");
+          const current = this.one(
+            "SELECT password_hash FROM users WHERE id=?",
+            this.user!.id,
+          );
+          if (
+            !p.administrator_password ||
+            !verifyPassword(p.administrator_password, current.password_hash)
+          ) {
+            const count = (attempt?.count || 0) + 1;
+            this.failures.set(key, {
+              count,
+              until: count >= 5 ? Date.now() + 60_000 : 0,
+            });
+            this.audit("administrator_change_verification_failed", {
+              target_id: p.id ?? null,
+            });
+            throw new Error(
+              "Confirm your current administrator password to change administrator access.",
+            );
+          }
+          this.failures.delete(key);
+        }
+        return this.db.transaction(() => {
+          if (p.id === this.user!.id && (!p.active || p.role !== "admin"))
+            throw new Error("You cannot disable or demote your own account.");
+          if (
+            (!p.id && p.password.length < 10) ||
+            (p.password && p.password.length < 10)
+          )
+            throw new Error("Use a password with at least 10 characters.");
+          if (p.id) {
+            this.run(
+              "UPDATE users SET username=?,name=?,role_id=?,active=? WHERE id=?",
+              p.username,
+              p.name,
+              p.role === "admin" ? 1 : 2,
+              Number(p.active),
+              p.id,
+            );
+            if (p.password)
+              this.run(
+                "UPDATE users SET password_hash=? WHERE id=?",
+                hashPassword(p.password),
+                p.id,
+              );
+          } else
+            this.run(
+              "INSERT INTO users(username,name,password_hash,role_id,active) VALUES(?,?,?,?,?)",
+              p.username,
+              p.name,
+              hashPassword(p.password),
+              p.role === "admin" ? 1 : 2,
+              Number(p.active),
+            );
+          this.audit("user_saved", {
+            id: p.id,
+            username: p.username,
+            role: p.role,
+            active: p.active,
+          });
+          if (privilegedChange) this.financeAccess = null;
+        })();
+      }
+      case "password.change": {
+        const p = z
+          .object({
+            current: z.string(),
+            password: z.string().min(10).max(200),
+          })
+          .parse(payload);
+        const user = this.one(
+          "SELECT password_hash FROM users WHERE id=?",
+          this.user!.id,
+        );
+        if (!verifyPassword(p.current, user.password_hash))
+          throw new Error("Current password is incorrect.");
+        this.run(
+          "UPDATE users SET password_hash=? WHERE id=?",
+          hashPassword(p.password),
+          this.user!.id,
+        );
+        this.audit("password_changed", {});
+        this.financeAccess = null;
+        return;
+      }
+      case "audit":
+        this.requireAdmin();
+        return this.all(
+          "SELECT a.*,u.name AS user FROM audit_logs a LEFT JOIN users u ON u.id=a.user_id ORDER BY a.id DESC LIMIT 1000",
+        );
+      default:
+        throw new Error("Unknown operation.");
+    }
+  }
+}

@@ -1,0 +1,1292 @@
+import { useState } from "react";
+import {
+  Plus,
+  Wallet,
+  Pencil,
+  Ban,
+  Download,
+  Printer,
+  FileText,
+  DatabaseBackup,
+  ShieldCheck,
+  FolderOpen,
+  RotateCcw,
+  CheckCircle2,
+  AlertTriangle,
+  Users,
+  KeyRound,
+  ImagePlus,
+  Save,
+  HardDrive,
+  LockKeyhole,
+} from "lucide-react";
+import {
+  api,
+  Badge,
+  Confirm,
+  day,
+  Field,
+  Form,
+  Modal,
+  money,
+  PageHeading,
+  paisa,
+  perform,
+  qty,
+  SearchBox,
+  Section,
+  State,
+  Table,
+  useApp,
+  useData,
+  type Column,
+} from "../lib";
+import type { Row } from "../../shared/types";
+import PrivateFinances from "../components/PrivateFinances";
+import { PrivacyPasswordSettings } from "../components/PrivacyPassword";
+export function ExpensesCash() {
+  const { data: cash, error, loading } = useData("cash");
+  const user = useApp((s) => s.user);
+  const [tab, setTab] = useState(
+    user?.role === "cashier" ? "cash" : "expenses",
+  );
+  const [cashAction, setCashAction] = useState("");
+  return (
+    <>
+      <PageHeading
+        title="Expenses & cash"
+        subtitle="Keep track of your spending and reconcile your daily cash register."
+        actions={
+          <>
+            <span className="date-chip">
+              <span className={`status-dot ${cash?.session ? "" : "closed"}`} />
+              {cash?.session ? "Register open" : "Register closed"}
+            </span>
+            {cash?.session ? (
+              <button
+                className="btn primary"
+                onClick={() => setCashAction("close")}
+              >
+                Close register
+              </button>
+            ) : (
+              <button
+                className="btn primary"
+                onClick={() => setCashAction("open")}
+              >
+                <Plus size={16} />
+                Open register
+              </button>
+            )}
+          </>
+        }
+      />
+      <div className="stats-grid compact-stats">
+        <div className="stat-card">
+          <div>
+            <span>Cash available</span>
+            <Wallet size={20} />
+          </div>
+          <h2>{money(cash?.available)}</h2>
+          <p>
+            {cash?.session
+              ? "Current register session"
+              : "Open the register to record cash"}
+          </p>
+        </div>
+        <div className="stat-card">
+          <div>
+            <span>Opening cash</span>
+          </div>
+          <h2>{money(cash?.session?.opening)}</h2>
+          <p>{cash?.session?.opened_at || "No open session"}</p>
+        </div>
+        <div className="stat-card">
+          <div>
+            <span>Cash received</span>
+          </div>
+          <h2>
+            {money(
+              cash?.movements
+                .filter((m: Row) => m.amount > 0)
+                .reduce((s: number, m: Row) => s + m.amount, 0),
+            )}
+          </h2>
+          <p>Sales & customer payments</p>
+        </div>
+        <div className="stat-card">
+          <div>
+            <span>Cash paid out</span>
+          </div>
+          <h2>
+            {money(
+              -cash?.movements
+                .filter((m: Row) => m.amount < 0)
+                .reduce((s: number, m: Row) => s + m.amount, 0),
+            )}
+          </h2>
+          <p>Purchases, expenses & refunds</p>
+        </div>
+      </div>
+      <div className="tabs">
+        {user?.role === "admin" && (
+          <button
+            className={tab === "expenses" ? "active" : ""}
+            onClick={() => setTab("expenses")}
+          >
+            Expenses
+          </button>
+        )}
+        <button
+          className={tab === "cash" ? "active" : ""}
+          onClick={() => setTab("cash")}
+        >
+          Cash movements
+        </button>
+        <button
+          className={tab === "sessions" ? "active" : ""}
+          onClick={() => setTab("sessions")}
+        >
+          Register history
+        </button>
+      </div>
+      {tab === "expenses" && user?.role === "admin" ? (
+        <Expenses />
+      ) : (
+        <State loading={loading} error={error}>
+          <Section
+            title={tab === "cash" ? "Cash movements" : "Cash register history"}
+            actions={
+              tab === "cash" && user?.role === "admin" && cash?.session ? (
+                <button
+                  className="btn"
+                  onClick={() => setCashAction("withdraw")}
+                >
+                  Record withdrawal
+                </button>
+              ) : null
+            }
+          >
+            {tab === "cash" ? (
+              <Table
+                rows={cash?.movements || []}
+                columns={[
+                  { key: "created_at", label: "Date & time" },
+                  {
+                    key: "type",
+                    label: "Type",
+                    render: (r) => <Badge>{r.type.replaceAll("_", " ")}</Badge>,
+                  },
+                  { key: "reference", label: "Reference" },
+                  {
+                    key: "amount",
+                    label: "Cash change",
+                    render: (r) => (
+                      <b
+                        className={
+                          r.amount >= 0 ? "success-text" : "danger-text"
+                        }
+                      >
+                        {r.amount > 0 ? "+" : ""}
+                        {money(r.amount)}
+                      </b>
+                    ),
+                  },
+                ]}
+              />
+            ) : (
+              <Table
+                rows={cash?.history || []}
+                columns={[
+                  { key: "opened_at", label: "Opened" },
+                  { key: "closed_at", label: "Closed" },
+                  { key: "cashier", label: "Cashier" },
+                  {
+                    key: "opening",
+                    label: "Opening",
+                    render: (r) => money(r.opening),
+                  },
+                  {
+                    key: "expected",
+                    label: "Expected",
+                    render: (r) =>
+                      r.expected === null ? "—" : money(r.expected),
+                  },
+                  {
+                    key: "closing",
+                    label: "Counted",
+                    render: (r) =>
+                      r.closing === null ? "—" : money(r.closing),
+                  },
+                  {
+                    key: "difference",
+                    label: "Difference",
+                    render: (r) =>
+                      r.difference === null ? (
+                        <Badge tone="green">Open</Badge>
+                      ) : (
+                        <b className={r.difference ? "danger-text" : ""}>
+                          {money(r.difference)}
+                        </b>
+                      ),
+                  },
+                ]}
+              />
+            )}
+          </Section>
+        </State>
+      )}
+      {cashAction && (
+        <Modal
+          title={
+            cashAction === "open"
+              ? "Open cash register"
+              : cashAction === "close"
+                ? "Close & reconcile register"
+                : "Record cash withdrawal"
+          }
+          onClose={() => setCashAction("")}
+        >
+          <Form
+            onCancel={() => setCashAction("")}
+            submit={cashAction === "close" ? "Close register" : "Confirm"}
+            onSubmit={async (f) => {
+              const value = paisa(f.get("amount"));
+              await perform(
+                `cash.${cashAction}`,
+                cashAction === "open"
+                  ? { opening: value }
+                  : cashAction === "close"
+                    ? { closing: value }
+                    : { amount: value, note: f.get("note") },
+                "Cash register updated",
+              );
+              setCashAction("");
+            }}
+          >
+            <div className="modal-body">
+              {cashAction === "close" && (
+                <p>
+                  Expected cash: <b>{money(cash?.available)}</b>. Count the
+                  drawer and enter the actual closing amount.
+                </p>
+              )}
+              <Field
+                label={
+                  cashAction === "open"
+                    ? "Opening float (PKR)"
+                    : cashAction === "close"
+                      ? "Counted closing cash (PKR)"
+                      : "Withdrawal amount (PKR)"
+                }
+                name="amount"
+                type="number"
+                step="0.01"
+                min="0"
+                required
+              />
+              {cashAction === "withdraw" && (
+                <Field label="Reason / description" name="note" required />
+              )}
+            </div>
+          </Form>
+        </Modal>
+      )}
+    </>
+  );
+}
+function Expenses() {
+  const { data: rows, error, loading } = useData<Row[]>("expenses");
+  const { data: catalog } = useData("catalog");
+  const [edit, setEdit] = useState<Row | null>(null);
+  const [remove, setRemove] = useState<Row | null>(null);
+  const [search, setSearch] = useState("");
+  return (
+    <>
+      <Section
+        title="Expense records"
+        subtitle="Voided expenses remain in your records for traceability."
+        actions={
+          <button className="btn primary" onClick={() => setEdit({})}>
+            <Plus size={17} />
+            Add expense
+          </button>
+        }
+      >
+        <div className="toolbar">
+          <SearchBox value={search} onChange={setSearch} />
+        </div>
+        <State loading={loading} error={error}>
+          <Table
+            rows={(rows || []).filter((r) =>
+              `${r.category} ${r.description} ${r.date}`
+                .toLowerCase()
+                .includes(search.toLowerCase()),
+            )}
+            columns={[
+              { key: "date", label: "Date" },
+              { key: "category", label: "Category" },
+              { key: "description", label: "Description" },
+              { key: "payment_method", label: "Payment" },
+              {
+                key: "amount",
+                label: "Amount",
+                render: (r) => money(r.amount),
+              },
+              {
+                key: "voided",
+                label: "Status",
+                render: (r) => (
+                  <Badge tone={r.voided ? "neutral" : "green"}>
+                    {r.voided ? "Voided" : "Recorded"}
+                  </Badge>
+                ),
+              },
+              {
+                key: "actions",
+                label: "Actions",
+                render: (r) =>
+                  !r.voided && (
+                    <div className="row-actions">
+                      <button
+                        className="icon-btn"
+                        title="Edit expense"
+                        onClick={() => setEdit(r)}
+                      >
+                        <Pencil size={16} />
+                      </button>
+                      <button
+                        className="icon-btn"
+                        title="Void expense"
+                        onClick={() => setRemove(r)}
+                      >
+                        <Ban size={16} />
+                      </button>
+                    </div>
+                  ),
+              },
+            ]}
+          />
+        </State>
+      </Section>
+      {edit && (
+        <Modal
+          title={edit.id ? "Edit expense" : "Add expense"}
+          onClose={() => setEdit(null)}
+        >
+          <Form
+            onCancel={() => setEdit(null)}
+            onSubmit={async (f) => {
+              await perform(
+                "expense.save",
+                {
+                  id: edit.id,
+                  category: f.get("category"),
+                  amount: paisa(f.get("amount")),
+                  date: f.get("date"),
+                  description: f.get("description"),
+                  payment_method: f.get("method"),
+                },
+                "Expense saved",
+              );
+              setEdit(null);
+            }}
+          >
+            <div className="modal-body">
+              <Field label="Category" name="category" value={edit.category}>
+                {[
+                  "Electricity",
+                  "Rent",
+                  "Salaries",
+                  "Transportation",
+                  "Maintenance",
+                  "Packaging",
+                  "Other expenses",
+                ].map((v) => (
+                  <option key={v}>{v}</option>
+                ))}
+              </Field>
+              <Field
+                label="Expense date"
+                name="date"
+                type="date"
+                value={edit.date || day()}
+                required
+              />
+              <Field
+                label="Amount (PKR)"
+                name="amount"
+                type="number"
+                step="0.01"
+                min="0.01"
+                value={(edit.amount || 0) / 100}
+                required
+              />
+              <Field
+                label="Payment method"
+                name="method"
+                value={edit.payment_method}
+              >
+                {catalog?.settings.payment_methods.map((m: string) => (
+                  <option key={m}>{m}</option>
+                ))}
+              </Field>
+              <Field
+                label="Description"
+                name="description"
+                type="textarea"
+                value={edit.description}
+              />
+            </div>
+          </Form>
+        </Modal>
+      )}
+      {remove && (
+        <Confirm
+          title="Void this expense?"
+          onClose={() => setRemove(null)}
+          onConfirm={() => perform("expense.void", remove.id, "Expense voided")}
+        >
+          <p>
+            {remove.category} · {money(remove.amount)}. This reverses the cash
+            effect and retains the original record in your audit history.
+          </p>
+        </Confirm>
+      )}
+    </>
+  );
+}
+const reports = [
+  ["sales", "Sales invoices"],
+  ["product-sales", "Product-wise sales"],
+  ["category-sales", "Category-wise sales"],
+  ["cashier-sales", "Cashier-wise sales"],
+  ["profit", "Profit & loss"],
+  ["purchases", "Purchase records"],
+  ["expenses", "Expense records"],
+  ["payment-methods", "Payment methods"],
+  ["cash", "Cash registers"],
+  ["stock", "Stock & valuation"],
+  ["low-stock", "Low-stock products"],
+  ["expired", "Expired products"],
+  ["expiring", "Expiring products"],
+  ["damage", "Damage & wastage"],
+  ["movements", "Stock movements"],
+  ["returns", "Sales returns"],
+  ["customers", "Customer balances"],
+  ["customer-payments", "Customer payments"],
+  ["suppliers", "Supplier balances"],
+  ["supplier-payments", "Supplier payments"],
+];
+export const isMoneyKey = (key: string) =>
+  /^(total|cost|revenue|paid|amount|balance|opening_balance|valuation|gross_profit|net_profit|expenses|stock_loss|opening|closing|expected|difference|cash_refund|credit_refund|net_amount|credit)$/.test(
+    key,
+  );
+export function Reports() {
+  const [type, setType] = useState("sales");
+  const [from, setFrom] = useState(day());
+  const [to, setTo] = useState(day());
+  const [financeOpen, setFinanceOpen] = useState(false);
+  const {
+    data: rows,
+    error,
+    loading,
+  } = useData<Row[]>("reports", { type, from, to }, type !== "profit");
+  const columns: Column[] = rows?.length
+    ? Object.keys(rows[0]).map((key) => ({
+        key,
+        label: key.replaceAll("_", " "),
+        render: (r) =>
+          r[key] === null
+            ? "—"
+            : isMoneyKey(key)
+              ? money(r[key])
+              : key.includes("quantity")
+                ? qty(r[key])
+                : String(r[key]),
+      }))
+    : [];
+  async function output(format: string) {
+    await perform(
+      "report.export",
+      { type, from, to, format },
+      format === "print" ? "Report sent to printer" : "Report exported",
+    ).catch(() => {});
+  }
+  return (
+    <>
+      <PageHeading
+        title="Reports & analytics"
+        subtitle="Understand your sales, stock, and finances from actual business records."
+        actions={
+          type !== "profit" && (
+            <>
+              <button className="btn" onClick={() => output("csv")}>
+                <Download size={16} />
+                CSV
+              </button>
+              <button className="btn" onClick={() => output("pdf")}>
+                <FileText size={16} />
+                PDF
+              </button>
+              <button className="btn primary" onClick={() => output("print")}>
+                <Printer size={17} />
+                Print
+              </button>
+            </>
+          )
+        }
+      />
+      <section className="card report-filters">
+        <select
+          aria-label="Select report"
+          value={type}
+          onChange={(e) => setType(e.target.value)}
+        >
+          {reports.map(([v, label]) => (
+            <option key={v} value={v}>
+              {label}
+            </option>
+          ))}
+        </select>
+        {type !== "profit" && (
+          <>
+            <label className="field">
+              <span>From</span>
+              <input
+                aria-label="Report start date"
+                type="date"
+                value={from}
+                onChange={(e) => setFrom(e.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span>To</span>
+              <input
+                aria-label="Report end date"
+                type="date"
+                value={to}
+                onChange={(e) => setTo(e.target.value)}
+              />
+            </label>
+            <div className="period-shortcuts">
+              {["Today", "Week", "Month", "Year"].map((p) => (
+                <button
+                  className="btn small-btn"
+                  key={p}
+                  onClick={() => {
+                    const d = new Date();
+                    if (p === "Week") d.setDate(d.getDate() - 6);
+                    if (p === "Month") d.setDate(1);
+                    if (p === "Year") {
+                      d.setMonth(0);
+                      d.setDate(1);
+                    }
+                    setFrom(
+                      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`,
+                    );
+                    setTo(day());
+                  }}
+                >
+                  {p}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+      </section>
+      {type === "profit" ? (
+        <div className="private-report-entry">
+          <PrivateFinances
+            open={financeOpen}
+            onOpen={() => setFinanceOpen(true)}
+            onClose={() => setFinanceOpen(false)}
+          />
+        </div>
+      ) : (
+        <Section
+          title={reports.find((r) => r[0] === type)?.[1] || "Report"}
+          subtitle={
+            [
+              "stock",
+              "customers",
+              "suppliers",
+              "low-stock",
+              "expired",
+              "expiring",
+            ].includes(type)
+              ? "Current snapshot of your local records"
+              : `${from} to ${to}`
+          }
+        >
+          <State loading={loading} error={error}>
+            <Table
+              rows={rows || []}
+              columns={columns}
+              empty="No records for this report"
+            />
+          </State>
+        </Section>
+      )}
+      <p className="dashboard-note">
+        CSV financial values are integer paisa; quantities are thousandths of a
+        selling unit. PDF reports display PKR and selling units.
+      </p>
+    </>
+  );
+}
+export function Backups() {
+  const { data, error, loading } = useData("backup.status");
+  const [busy, setBusy] = useState(false);
+  const [restore, setRestore] = useState(false);
+  async function operation(action: string, message: string) {
+    setBusy(true);
+    try {
+      const value = await perform(action, undefined, message);
+      if (action === "backup.integrity" || action === "backup.validate") {
+        if (value) useApp.getState().notify(value);
+      }
+      if (action === "backup.restore" && value) useApp.getState().setUser(null);
+    } catch {
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <PageHeading
+        title="Backup & restore"
+        subtitle="Protect your business records with verified, versioned backups."
+        actions={
+          <button
+            className="btn primary"
+            disabled={busy || !data?.directory}
+            onClick={() =>
+              operation("backup.create", "Backup created and verified")
+            }
+          >
+            <DatabaseBackup size={17} />
+            Back up now
+          </button>
+        }
+      />
+      <State loading={loading} error={error}>
+        {data && (
+          <>
+            <div className={`backup-banner ${data.error ? "warning" : ""}`}>
+              <span className="backup-shield">
+                {data.error ? (
+                  <AlertTriangle size={29} />
+                ) : (
+                  <ShieldCheck size={29} />
+                )}
+              </span>
+              <div>
+                <h3>
+                  {data.directory && !data.error
+                    ? "Your backup drive is configured"
+                    : "Set up an external backup drive"}
+                </h3>
+                <p>
+                  {data.error ||
+                    "Automatic daily backups run while this application is open and the backup drive is connected."}
+                </p>
+              </div>
+              <Badge tone={data.error ? "amber" : "green"}>
+                {data.error ? "Action needed" : "Protected"}
+              </Badge>
+            </div>
+            <div className="two-columns">
+              <Section
+                title="Backup settings"
+                subtitle="Use a USB or external storage drive."
+              >
+                <div className="settings-block">
+                  <label>Backup location</label>
+                  <div className="path-box">
+                    <HardDrive size={18} />
+                    <span>{data.directory || "No backup drive selected"}</span>
+                  </div>
+                  <button
+                    className="btn"
+                    disabled={busy}
+                    onClick={() =>
+                      operation(
+                        "backup.choose",
+                        "Backup location saved and first backup created",
+                      )
+                    }
+                  >
+                    <FolderOpen size={17} />
+                    Choose external folder
+                  </button>
+                  <dl>
+                    <div>
+                      <dt>Schedule</dt>
+                      <dd>Daily, while the app is open</dd>
+                    </div>
+                    <div>
+                      <dt>Last successful backup</dt>
+                      <dd>
+                        {data.last
+                          ? new Date(data.last).toLocaleString("en-PK")
+                          : "No backup created yet"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Versions kept</dt>
+                      <dd>All backups are preserved</dd>
+                    </div>
+                  </dl>
+                  <p className="muted">
+                    The backup folder must be on a different physical drive from
+                    the database. Reconnect this drive each day.
+                  </p>
+                </div>
+              </Section>
+              <Section
+                title="Database health & recovery"
+                subtitle="Validate records before restoring a backup."
+              >
+                <div className="settings-block">
+                  <div className="health-row">
+                    <CheckCircle2 size={22} />
+                    <span>
+                      <b>Local database integrity</b>
+                      <small>SQLite check: {data.integrity}</small>
+                    </span>
+                    <Badge tone="green">Checked</Badge>
+                  </div>
+                  <div className="path-box">
+                    <LockKeyhole size={17} />
+                    <span>{data.database}</span>
+                  </div>
+                  <div className="button-stack">
+                    <button
+                      className="btn"
+                      disabled={busy}
+                      onClick={() =>
+                        operation("backup.integrity", "Integrity verified")
+                      }
+                    >
+                      <ShieldCheck size={17} />
+                      Run full integrity check
+                    </button>
+                    <button
+                      className="btn"
+                      disabled={busy}
+                      onClick={() =>
+                        operation("backup.validate", "Backup validated")
+                      }
+                    >
+                      <CheckCircle2 size={17} />
+                      Validate a backup file
+                    </button>
+                    <button
+                      className="btn danger-outline"
+                      disabled={busy}
+                      onClick={() => setRestore(true)}
+                    >
+                      <RotateCcw size={17} />
+                      Restore previous backup
+                    </button>
+                  </div>
+                </div>
+              </Section>
+            </div>
+            <Section
+              title="Backup versions"
+              subtitle="Verified SQLite snapshots on the configured external drive."
+            >
+              <Table
+                rows={data.versions}
+                empty="No external backups yet"
+                columns={[
+                  {
+                    key: "name",
+                    label: "Backup filename",
+                    render: (r) => (
+                      <span className="file-cell">
+                        <DatabaseBackup size={17} />
+                        {r.name}
+                      </span>
+                    ),
+                  },
+                  {
+                    key: "size",
+                    label: "Size",
+                    render: (r) => `${(r.size / 1024 / 1024).toFixed(2)} MB`,
+                  },
+                  {
+                    key: "status",
+                    label: "Type",
+                    render: () => <Badge>SQLite snapshot</Badge>,
+                  },
+                ]}
+              />
+            </Section>
+          </>
+        )}
+      </State>
+      {restore && (
+        <Confirm
+          title="Restore a database backup?"
+          onClose={() => setRestore(false)}
+          onConfirm={() =>
+            operation("backup.restore", "Backup restored. Sign in to continue.")
+          }
+        >
+          <p>
+            Select a valid Saleem Super Store backup. Restoring replaces the
+            current records and signs you out. A recovery copy of your current
+            database is saved before the replacement.
+          </p>
+        </Confirm>
+      )}
+    </>
+  );
+}
+export function SettingsPage() {
+  const user = useApp((s) => s.user);
+  const { data: info } = useData("app.info");
+  const [tab, setTab] = useState(
+    user?.role === "admin" ? "business" : "password",
+  );
+  return (
+    <>
+      <PageHeading
+        title="Settings"
+        subtitle={`Make your workspace work for your store. · Version ${info?.version || "…"}`}
+      />
+      <div className="tabs">
+        {(user?.role === "admin"
+          ? [
+              ["business", "Business & POS"],
+              ["users", "User accounts"],
+              ["audit", "Audit & login history"],
+              ["privacy", "Financial privacy"],
+              ["password", "Change password"],
+            ]
+          : [["password", "Change password"]]
+        ).map(([v, label]) => (
+          <button
+            className={tab === v ? "active" : ""}
+            onClick={() => setTab(v)}
+            key={v}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {tab === "business" ? (
+        <BusinessSettings />
+      ) : tab === "users" ? (
+        <UserSettings />
+      ) : tab === "audit" ? (
+        <Audit />
+      ) : tab === "privacy" ? (
+        <PrivacyPasswordSettings />
+      ) : (
+        <Section
+          title="Change your password"
+          subtitle="Choose a password with at least 10 characters."
+        >
+          <Form
+            submit="Change password"
+            onSubmit={async (f) => {
+              if (f.get("password") !== f.get("confirm"))
+                throw new Error("Passwords do not match.");
+              await perform(
+                "password.change",
+                { current: f.get("current"), password: f.get("password") },
+                "Password changed",
+              );
+            }}
+          >
+            <div className="settings-block narrow">
+              <Field
+                name="current"
+                label="Current password"
+                type="password"
+                required
+              />
+              <Field
+                name="password"
+                label="New password"
+                type="password"
+                required
+              />
+              <Field
+                name="confirm"
+                label="Confirm new password"
+                type="password"
+                required
+              />
+            </div>
+          </Form>
+        </Section>
+      )}
+    </>
+  );
+}
+function BusinessSettings() {
+  const { data: s, error, loading } = useData("settings");
+  const { data: printers } = useData<Row[]>("printers");
+  return (
+    <State loading={loading} error={error}>
+      {s && (
+        <Form
+          key={JSON.stringify(s)}
+          submit="Save settings"
+          onSubmit={async (f) => {
+            const methods = String(f.get("payment_methods"))
+              .split(",")
+              .map((v) => v.trim())
+              .filter(Boolean);
+            await perform(
+              "settings.save",
+              {
+                business_name: f.get("business_name"),
+                address: f.get("address"),
+                phone: f.get("phone"),
+                receipt_width: f.get("receipt_width"),
+                receipt_footer: f.get("receipt_footer"),
+                printer: f.get("printer"),
+                payment_methods: methods,
+                expiry_days: Number(f.get("expiry_days")),
+                allow_cashier_discount: f.has("allow_cashier_discount"),
+                allow_cashier_price: f.has("allow_cashier_price"),
+                allow_cashier_credit: f.has("allow_cashier_credit"),
+                date_format: f.get("date_format"),
+                time_format: f.get("time_format"),
+                default_payment: f.get("default_payment"),
+                scanner_auto_focus: f.has("scanner_auto_focus"),
+              },
+              "Settings saved",
+            );
+          }}
+        >
+          <div className="two-columns settings-columns">
+            <Section
+              title="Business details"
+              subtitle="These appear on your receipts and reports."
+            >
+              <div className="settings-block">
+                <div className="logo-row">
+                  {s.logo_data ? (
+                    <img src={s.logo_data} alt="Business logo" />
+                  ) : (
+                    <span className="logo-placeholder">
+                      <ImagePlus size={27} />
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() =>
+                      perform("logo.choose", undefined, "Logo updated").catch(
+                        () => {},
+                      )
+                    }
+                  >
+                    <ImagePlus size={16} />
+                    Choose logo
+                  </button>
+                </div>
+                <Field
+                  label="Business name"
+                  name="business_name"
+                  value={s.business_name}
+                  required
+                />
+                <Field
+                  label="Address"
+                  name="address"
+                  value={s.address}
+                  type="textarea"
+                />
+                <Field label="Contact number" name="phone" value={s.phone} />
+                <div className="form-grid">
+                  <Field
+                    label="Date format"
+                    name="date_format"
+                    value={s.date_format}
+                  >
+                    <option>DD/MM/YYYY</option>
+                    <option>YYYY-MM-DD</option>
+                  </Field>
+                  <Field
+                    label="Time format"
+                    name="time_format"
+                    value={s.time_format}
+                  >
+                    <option value="24h">24 hour</option>
+                    <option value="12h">12 hour</option>
+                  </Field>
+                </div>
+                <p className="muted">Currency: Pakistani Rupee (PKR)</p>
+              </div>
+            </Section>
+            <Section
+              title="Receipt & payments"
+              subtitle="Support for 58 mm and 80 mm thermal printers."
+            >
+              <div className="settings-block">
+                <Field label="Receipt printer" name="printer" value={s.printer}>
+                  <option value="">System default printer</option>
+                  {printers?.map((p) => (
+                    <option key={p.name} value={p.name}>
+                      {p.displayName || p.name}
+                    </option>
+                  ))}
+                </Field>
+                <Field
+                  label="Receipt width"
+                  name="receipt_width"
+                  value={s.receipt_width}
+                >
+                  <option value="58">58 mm</option>
+                  <option value="80">80 mm</option>
+                </Field>
+                <Field
+                  label="Receipt footer"
+                  name="receipt_footer"
+                  type="textarea"
+                  value={s.receipt_footer}
+                />
+                <Field
+                  label="Payment methods (comma separated)"
+                  name="payment_methods"
+                  value={s.payment_methods.join(", ")}
+                  help="Keep Cash in this list. Add other methods as needed."
+                />
+                <Field
+                  label="Default payment method"
+                  name="default_payment"
+                  value={s.default_payment}
+                />
+              </div>
+            </Section>
+            <Section
+              title="Cashier permissions"
+              subtitle="Administrators always retain full access."
+            >
+              <div className="settings-block">
+                <Field
+                  label="Allow item & invoice discounts"
+                  name="allow_cashier_discount"
+                  type="checkbox"
+                  value={s.allow_cashier_discount}
+                />
+                <Field
+                  label="Allow selling price override"
+                  name="allow_cashier_price"
+                  type="checkbox"
+                  value={s.allow_cashier_price}
+                />
+                <Field
+                  label="Allow customer credit sales"
+                  name="allow_cashier_credit"
+                  type="checkbox"
+                  value={s.allow_cashier_credit}
+                />
+              </div>
+            </Section>
+            <Section
+              title="Stock & expiry"
+              subtitle="FEFO is enforced for every sale."
+            >
+              <div className="settings-block">
+                <Field
+                  label="Automatically focus barcode input"
+                  name="scanner_auto_focus"
+                  type="checkbox"
+                  value={s.scanner_auto_focus}
+                />
+                <Field
+                  label="Expiry warning period (days)"
+                  name="expiry_days"
+                  type="number"
+                  min="1"
+                  value={s.expiry_days}
+                  required
+                />
+                <p className="muted">
+                  Expired and quarantined batches are blocked from sales. Stock
+                  adjustments require an administrator. Set each product’s
+                  low-stock threshold in Products.
+                </p>
+                <div className="health-row">
+                  <ShieldCheck size={20} />
+                  <b>First Expired, First Out enabled</b>
+                </div>
+              </div>
+            </Section>
+          </div>
+        </Form>
+      )}
+    </State>
+  );
+}
+function UserSettings() {
+  const { data: rows, error, loading } = useData<Row[]>("users");
+  const [edit, setEdit] = useState<Row | null>(null);
+  return (
+    <>
+      <Section
+        title="User accounts"
+        subtitle="Give cashiers access to billing and register operations."
+        actions={
+          <button className="btn primary" onClick={() => setEdit({})}>
+            <Plus size={16} />
+            Add user
+          </button>
+        }
+      >
+        <State loading={loading} error={error}>
+          <Table
+            rows={rows || []}
+            columns={[
+              { key: "name", label: "Name", render: (r) => <b>{r.name}</b> },
+              { key: "username", label: "Username" },
+              {
+                key: "role",
+                label: "Role",
+                render: (r) => (
+                  <Badge tone={r.role === "admin" ? "maroon" : "neutral"}>
+                    {r.role === "admin" ? "Administrator" : "Cashier"}
+                  </Badge>
+                ),
+              },
+              {
+                key: "active",
+                label: "Status",
+                render: (r) => (
+                  <Badge tone={r.active ? "green" : "neutral"}>
+                    {r.active ? "Enabled" : "Disabled"}
+                  </Badge>
+                ),
+              },
+              {
+                key: "actions",
+                label: "Actions",
+                render: (r) => (
+                  <button className="btn small-btn" onClick={() => setEdit(r)}>
+                    <Pencil size={15} />
+                    Manage
+                  </button>
+                ),
+              },
+            ]}
+          />
+        </State>
+      </Section>
+      {edit && (
+        <Modal
+          title={edit.id ? "Manage user" : "Add user"}
+          onClose={() => setEdit(null)}
+        >
+          <Form
+            onCancel={() => setEdit(null)}
+            onSubmit={async (f) => {
+              await perform(
+                "user.save",
+                {
+                  id: edit.id,
+                  name: f.get("name"),
+                  username: f.get("username"),
+                  password: f.get("password"),
+                  role: f.get("role"),
+                  active: f.has("active"),
+                  administrator_password: f.get("administrator_password"),
+                },
+                "User account saved",
+              );
+              setEdit(null);
+            }}
+          >
+            <div className="modal-body">
+              <Field name="name" label="Full name" value={edit.name} required />
+              <Field
+                name="username"
+                label="Username"
+                value={edit.username}
+                required
+              />
+              <Field
+                name="password"
+                label={
+                  edit.id ? "New password (leave blank to keep)" : "Password"
+                }
+                type="password"
+                required={!edit.id}
+                help="Use at least 10 characters."
+              />
+              <Field name="role" label="Role" value={edit.role || "cashier"}>
+                <option value="cashier">Cashier</option>
+                <option value="admin">Administrator</option>
+              </Field>
+              <Field
+                name="active"
+                label="Account enabled"
+                type="checkbox"
+                value={edit.active ?? true}
+              />
+              <label className="field">
+                <span>Current administrator password</span>
+                <input
+                  name="administrator_password"
+                  aria-label="Current administrator password"
+                  type="password"
+                  autoComplete="current-password"
+                  maxLength={200}
+                />
+                <small>
+                  Required when creating an administrator or changing an
+                  administrator’s password, role, or access.
+                </small>
+              </label>
+            </div>
+          </Form>
+        </Modal>
+      )}
+    </>
+  );
+}
+function Audit() {
+  const { data: rows, error, loading } = useData<Row[]>("audit");
+  const [search, setSearch] = useState("");
+  return (
+    <Section
+      title="Audit & login history"
+      subtitle="Recorded activity, failed logins, and important changes."
+    >
+      <div className="toolbar">
+        <SearchBox value={search} onChange={setSearch} />
+      </div>
+      <State loading={loading} error={error}>
+        <Table
+          rows={(rows || []).filter((r) =>
+            `${r.action} ${r.user} ${r.details}`
+              .toLowerCase()
+              .includes(search.toLowerCase()),
+          )}
+          columns={[
+            { key: "created_at", label: "Date & time" },
+            { key: "user", label: "User" },
+            {
+              key: "action",
+              label: "Action",
+              render: (r) => <Badge>{r.action.replaceAll("_", " ")}</Badge>,
+            },
+            {
+              key: "details",
+              label: "Details",
+              render: (r) => <span className="audit-detail">{r.details}</span>,
+            },
+          ]}
+        />
+      </State>
+    </Section>
+  );
+}

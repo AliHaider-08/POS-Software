@@ -1,0 +1,143 @@
+import Database from "better-sqlite3";
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+export type DB = Database.Database;
+export const schema = `
+CREATE TABLE roles(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+INSERT INTO roles VALUES(1,'admin'),(2,'cashier');
+CREATE TABLE users(id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL, password_hash TEXT NOT NULL, role_id INTEGER NOT NULL REFERENCES roles(id), active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT(datetime('now','localtime')));
+CREATE TABLE categories(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, active INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE brands(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+CREATE TABLE units(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+CREATE TABLE products(id INTEGER PRIMARY KEY, name TEXT NOT NULL, category_id INTEGER NOT NULL REFERENCES categories(id), brand_id INTEGER REFERENCES brands(id), unit_id INTEGER NOT NULL REFERENCES units(id), purchase_price INTEGER NOT NULL CHECK(purchase_price>=0), selling_price INTEGER NOT NULL CHECK(selling_price>=0), min_stock INTEGER NOT NULL DEFAULT 0 CHECK(min_stock>=0), expiry_tracking INTEGER NOT NULL DEFAULT 0, description TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT(datetime('now','localtime')));
+CREATE TABLE barcodes(id INTEGER PRIMARY KEY, product_id INTEGER NOT NULL REFERENCES products(id), code TEXT NOT NULL UNIQUE);
+CREATE TABLE suppliers(id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', address TEXT NOT NULL DEFAULT '', opening_balance INTEGER NOT NULL DEFAULT 0 CHECK(opening_balance>=0), balance INTEGER NOT NULL DEFAULT 0 CHECK(balance>=0));
+CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', address TEXT NOT NULL DEFAULT '', opening_balance INTEGER NOT NULL DEFAULT 0 CHECK(opening_balance>=0), balance INTEGER NOT NULL DEFAULT 0 CHECK(balance>=0));
+CREATE TABLE purchases(id INTEGER PRIMARY KEY, invoice TEXT NOT NULL UNIQUE, supplier_id INTEGER NOT NULL REFERENCES suppliers(id), date TEXT NOT NULL, total INTEGER NOT NULL, paid INTEGER NOT NULL, reference TEXT NOT NULL DEFAULT '', payment_method TEXT NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id), request_id TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL DEFAULT(datetime('now','localtime')));
+CREATE TABLE product_batches(id INTEGER PRIMARY KEY, product_id INTEGER NOT NULL REFERENCES products(id), purchase_id INTEGER REFERENCES purchases(id), batch_number TEXT NOT NULL, purchase_date TEXT NOT NULL, expiry_date TEXT, received INTEGER NOT NULL CHECK(received>0), remaining INTEGER NOT NULL CHECK(remaining>=0), unit_cost INTEGER NOT NULL CHECK(unit_cost>=0), supplier_id INTEGER REFERENCES suppliers(id), status TEXT NOT NULL DEFAULT 'available' CHECK(status IN ('available','quarantine','closed')));
+CREATE TABLE purchase_items(id INTEGER PRIMARY KEY, purchase_id INTEGER NOT NULL REFERENCES purchases(id), product_id INTEGER NOT NULL REFERENCES products(id), batch_id INTEGER NOT NULL REFERENCES product_batches(id), quantity INTEGER NOT NULL CHECK(quantity>0), unit_cost INTEGER NOT NULL, total INTEGER NOT NULL);
+CREATE TABLE sales(id INTEGER PRIMARY KEY, invoice TEXT NOT NULL UNIQUE, customer_id INTEGER REFERENCES customers(id), user_id INTEGER NOT NULL REFERENCES users(id), subtotal INTEGER NOT NULL, discount INTEGER NOT NULL, total INTEGER NOT NULL, cost INTEGER NOT NULL, paid INTEGER NOT NULL, payment_method TEXT NOT NULL, request_id TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL DEFAULT(datetime('now','localtime')));
+CREATE TABLE sale_items(id INTEGER PRIMARY KEY, sale_id INTEGER NOT NULL REFERENCES sales(id), product_id INTEGER NOT NULL REFERENCES products(id), product_name TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity>0), unit_price INTEGER NOT NULL, discount INTEGER NOT NULL, total INTEGER NOT NULL, cost INTEGER NOT NULL, returned INTEGER NOT NULL DEFAULT 0 CHECK(returned>=0 AND returned<=quantity));
+CREATE TABLE sale_allocations(id INTEGER PRIMARY KEY, sale_item_id INTEGER NOT NULL REFERENCES sale_items(id), batch_id INTEGER NOT NULL REFERENCES product_batches(id), quantity INTEGER NOT NULL, cost INTEGER NOT NULL);
+CREATE TABLE sale_returns(id INTEGER PRIMARY KEY, invoice TEXT NOT NULL UNIQUE, sale_id INTEGER NOT NULL REFERENCES sales(id), total INTEGER NOT NULL, cost INTEGER NOT NULL, cash_refund INTEGER NOT NULL, credit_refund INTEGER NOT NULL, payment_method TEXT NOT NULL, reason TEXT NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id), created_at TEXT NOT NULL DEFAULT(datetime('now','localtime')));
+CREATE TABLE sale_return_items(id INTEGER PRIMARY KEY, return_id INTEGER NOT NULL REFERENCES sale_returns(id), sale_item_id INTEGER NOT NULL REFERENCES sale_items(id), quantity INTEGER NOT NULL CHECK(quantity>0), refund INTEGER NOT NULL, cost INTEGER NOT NULL, restock INTEGER NOT NULL, batch_id INTEGER REFERENCES product_batches(id));
+CREATE TABLE payments(id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('customer','supplier','sale','purchase','refund')), customer_id INTEGER REFERENCES customers(id), supplier_id INTEGER REFERENCES suppliers(id), sale_id INTEGER REFERENCES sales(id), purchase_id INTEGER REFERENCES purchases(id), amount INTEGER NOT NULL CHECK(amount>0), payment_method TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', user_id INTEGER NOT NULL REFERENCES users(id), created_at TEXT NOT NULL DEFAULT(datetime('now','localtime')));
+CREATE TABLE inventory_movements(id INTEGER PRIMARY KEY, product_id INTEGER NOT NULL REFERENCES products(id), batch_id INTEGER NOT NULL REFERENCES product_batches(id), quantity INTEGER NOT NULL CHECK(quantity<>0), type TEXT NOT NULL, reference TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', user_id INTEGER NOT NULL REFERENCES users(id), created_at TEXT NOT NULL DEFAULT(datetime('now','localtime')));
+CREATE TABLE expenses(id INTEGER PRIMARY KEY, category TEXT NOT NULL, amount INTEGER NOT NULL CHECK(amount>0), date TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', payment_method TEXT NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id), voided INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT(datetime('now','localtime')));
+CREATE TABLE cash_sessions(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), opening INTEGER NOT NULL CHECK(opening>=0), closing INTEGER, expected INTEGER, difference INTEGER, opened_at TEXT NOT NULL DEFAULT(datetime('now','localtime')), closed_at TEXT);
+CREATE UNIQUE INDEX one_open_register ON cash_sessions((1)) WHERE closed_at IS NULL;
+CREATE TABLE cash_movements(id INTEGER PRIMARY KEY, session_id INTEGER NOT NULL REFERENCES cash_sessions(id), amount INTEGER NOT NULL, type TEXT NOT NULL, reference TEXT NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id), created_at TEXT NOT NULL DEFAULT(datetime('now','localtime')));
+CREATE TABLE held_sales(id INTEGER PRIMARY KEY, label TEXT NOT NULL, data TEXT NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id), created_at TEXT NOT NULL DEFAULT(datetime('now','localtime')));
+CREATE TABLE audit_logs(id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id), action TEXT NOT NULL, details TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT(datetime('now','localtime')));
+CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE INDEX idx_products_name ON products(name);
+CREATE INDEX idx_batches_fefo ON product_batches(product_id,status,expiry_date);
+CREATE INDEX idx_sales_date ON sales(created_at);
+CREATE INDEX idx_purchases_date ON purchases(date);
+CREATE INDEX idx_movements_batch ON inventory_movements(batch_id,created_at);
+CREATE INDEX idx_payments_customer ON payments(customer_id,created_at);
+CREATE INDEX idx_payments_supplier ON payments(supplier_id,created_at);
+CREATE INDEX idx_returns_sale ON sale_returns(sale_id);
+`;
+export function openDatabase(filename: string): DB {
+  if (filename !== ":memory:")
+    mkdirSync(dirname(filename), { recursive: true });
+  const db = new Database(filename);
+  db.pragma("journal_mode = WAL");
+  db.pragma("foreign_keys = ON");
+  db.pragma("busy_timeout = 5000");
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+  );
+  const current = db
+    .prepare("SELECT MAX(version) AS version FROM schema_migrations")
+    .get() as { version: number | null };
+  if ((current.version || 0) > 4) {
+    db.close();
+    throw new Error("Database belongs to a newer application version.");
+  }
+  if (!current.version)
+    db.transaction(() => {
+      db.exec(schema);
+      for (const name of [
+        "Grocery Items",
+        "Dairy Products",
+        "Sweets and Mithai",
+        "Snacks",
+        "Beverages",
+        "Frozen Foods",
+        "Bakery Products",
+        "Personal Care",
+        "Household Items",
+        "Cleaning Products",
+        "Other Products",
+      ])
+        db.prepare("INSERT INTO categories(name) VALUES(?)").run(name);
+      for (const name of [
+        "Piece",
+        "Packet",
+        "Box",
+        "Kilogram",
+        "Gram",
+        "Litre",
+        "Millilitre",
+        "Dozen",
+        "Carton",
+      ])
+        db.prepare("INSERT INTO units(name) VALUES(?)").run(name);
+      const defaults: Record<string, unknown> = {
+        business_name: "Saleem Super Store",
+        address: "",
+        phone: "",
+        currency: "PKR",
+        receipt_width: "80",
+        receipt_footer: "THANK YOU FOR SHOPPING\nVISIT AGAIN!",
+        printer: "",
+        payment_methods: ["Cash", "Bank Transfer"],
+        expiry_days: 7,
+        allow_cashier_discount: false,
+        allow_cashier_price: false,
+        allow_cashier_credit: false,
+        backup_directory: "",
+        last_backup: "",
+        date_format: "DD/MM/YYYY",
+        time_format: "24h",
+        default_payment: "Cash",
+      };
+      for (const [key, value] of Object.entries(defaults))
+        db.prepare("INSERT INTO settings VALUES(?,?)").run(
+          key,
+          JSON.stringify(value),
+        );
+      db.prepare("INSERT INTO schema_migrations(version) VALUES(1)").run();
+    })();
+  if ((current.version || 0) < 2)
+    db.transaction(() => {
+      db.exec(
+        "ALTER TABLE sales ADD COLUMN received INTEGER NOT NULL DEFAULT 0; ALTER TABLE sales ADD COLUMN change_due INTEGER NOT NULL DEFAULT 0; UPDATE sales SET received=paid;",
+      );
+      db.prepare("INSERT INTO settings(key,value) VALUES(?,?)").run(
+        "scanner_auto_focus",
+        "true",
+      );
+      db.prepare("INSERT INTO schema_migrations(version) VALUES(2)").run();
+    })();
+  if ((current.version || 0) < 3)
+    db.transaction(() => {
+      db.exec(`ALTER TABLE product_batches ADD COLUMN cost_remaining INTEGER NOT NULL DEFAULT 0 CHECK(cost_remaining>=0);
+      UPDATE product_batches SET cost_remaining=ROUND(remaining*unit_cost/1000.0);
+      ALTER TABLE inventory_movements ADD COLUMN cost_change INTEGER NOT NULL DEFAULT 0;
+      UPDATE inventory_movements SET cost_change=ROUND(quantity*(SELECT unit_cost FROM product_batches WHERE id=batch_id)/1000.0);`);
+      db.prepare("INSERT INTO schema_migrations(version) VALUES(3)").run();
+    })();
+  if ((current.version || 0) < 4)
+    db.transaction(() => {
+      db.exec(`CREATE INDEX idx_sales_customer ON sales(customer_id,created_at);
+      CREATE INDEX idx_purchases_supplier ON purchases(supplier_id,date);
+      CREATE INDEX idx_returns_date ON sale_returns(created_at);
+      CREATE INDEX idx_expenses_date ON expenses(date,voided);`);
+      db.prepare("INSERT INTO schema_migrations(version) VALUES(4)").run();
+    })();
+  db.pragma("trusted_schema = OFF");
+  return db;
+}

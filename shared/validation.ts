@@ -1,0 +1,136 @@
+import { z } from "zod";
+export const id = z.number().int().positive();
+export const money = z.number().int().min(0).max(100_000_000_000);
+export const quantity = z.number().int().positive().max(1_000_000_000);
+export const text = z.string().trim().min(1).max(200);
+export const date = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((v) => {
+    const d = new Date(v);
+    return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+  }, "Invalid date");
+export const credentials = z.object({
+  username: text,
+  password: z.string().min(1).max(200),
+});
+export const account = z.object({
+  name: text,
+  username: z
+    .string()
+    .trim()
+    .min(3)
+    .max(50)
+    .regex(/^[a-zA-Z0-9_.-]+$/),
+  password: z.string().min(10).max(200),
+  role: z.enum(["admin", "cashier"]).default("cashier"),
+});
+export const product = z.object({
+  id: id.optional(),
+  name: text,
+  barcode: z.string().trim().max(100).default(""),
+  category_id: id,
+  brand: z.string().trim().max(100).default(""),
+  unit_id: id,
+  purchase_price: money,
+  selling_price: money,
+  min_stock: money,
+  expiry_tracking: z.boolean(),
+  description: z.string().max(2000).default(""),
+  active: z.boolean().default(true),
+});
+export const line = z.object({
+  product_id: id,
+  quantity,
+  unit_price: money,
+  discount: money.default(0),
+});
+export const sale = z.object({
+  items: z.array(line).min(1).max(500),
+  discount: money.default(0),
+  received: money,
+  payment_method: text,
+  customer_id: id.nullable().default(null),
+  request_id: z.string().uuid(),
+  held_id: id.optional(),
+});
+export const purchase = z.object({
+  supplier_id: id,
+  date,
+  paid: money,
+  payment_method: text,
+  reference: z.string().max(200).default(""),
+  items: z
+    .array(
+      z.object({
+        product_id: id,
+        quantity,
+        unit_cost: money,
+        batch_number: text,
+        expiry_date: date.nullable(),
+      }),
+    )
+    .min(1)
+    .max(500),
+  request_id: z.string().uuid(),
+});
+export const party = z.object({
+  id: id.optional(),
+  name: text,
+  phone: z.string().max(60).default(""),
+  address: z.string().max(500).default(""),
+  opening_balance: money.default(0),
+});
+export const adjustment = z.object({
+  batch_id: id,
+  quantity: z
+    .number()
+    .int()
+    .refine((v) => v !== 0 && Math.abs(v) <= 1_000_000_000),
+  reason: z.enum(["damage", "wastage", "expired", "count", "adjustment"]),
+  note: z.string().trim().min(3).max(500),
+});
+export const expense = z.object({
+  id: id.optional(),
+  category: text,
+  amount: money.refine((v) => v > 0),
+  date,
+  description: z.string().max(500).default(""),
+  payment_method: text,
+});
+export const payment = z.object({
+  kind: z.enum(["customer", "supplier"]),
+  party_id: id,
+  amount: money.refine((v) => v > 0),
+  payment_method: text,
+  note: z.string().max(500).default(""),
+});
+export const returns = z.object({
+  sale_id: id,
+  items: z
+    .array(z.object({ sale_item_id: id, quantity, restock: z.boolean() }))
+    .min(1),
+  payment_method: text,
+  reason: z.string().trim().min(3).max(500),
+});
+export const rounded = (price: number, qty: number) => {
+  const value = Math.round((price * qty) / 1000);
+  if (!Number.isSafeInteger(price * qty) || !Number.isSafeInteger(value))
+    throw new Error("Amount is too large");
+  return value;
+};
+/** Round a nonnegative integer proportion without floating-point multiplication. */
+export const prorate = (total: number, part: number, whole: number) => {
+  if (
+    ![total, part, whole].every(Number.isSafeInteger) ||
+    total < 0 ||
+    part < 0 ||
+    whole <= 0
+  )
+    throw new Error("Invalid proportional amount.");
+  const result = Number(
+    (BigInt(total) * BigInt(part) * 2n + BigInt(whole)) / (2n * BigInt(whole)),
+  );
+  if (!Number.isSafeInteger(result)) throw new Error("Amount is too large.");
+  return result;
+};

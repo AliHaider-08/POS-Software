@@ -1,0 +1,86 @@
+{
+  "name": "saleem-super-store",
+  "productName": "Saleem Super Store",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Offline supermarket management for Saleem Super Store",
+  "author": "Saleem Super Store",
+  "main": "dist-electron/main.cjs",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "tsc --noEmit && vite build && node scripts/build-electron.mjs",
+    "start": "electron .",
+    "test": "node scripts/test.mjs",
+    "test:e2e": "playwright test",
+    "dist": "npm run build && electron-builder --win nsis",
+    "postinstall": "node scripts/check-native.mjs",
+    "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"electron/**/*.ts\" \"shared/**/*.ts\" \"tests/**/*.ts\""
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "bwip-js": "^4.7.0",
+    "lucide-react": "^0.468.0",
+    "pdfkit": "^0.17.2",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "recharts": "^3.2.1",
+    "zod": "^4.1.12",
+    "zustand": "^5.0.8"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56.1",
+    "@tailwindcss/vite": "^4.1.16",
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^22.18.0",
+    "@types/pdfkit": "^0.17.3",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^5.0.4",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.0.12",
+    "esbuild": "^0.25.12",
+    "prettier": "^3.10.1",
+    "tailwindcss": "^4.1.16",
+    "typescript": "^5.9.3",
+    "vite": "^7.2.2",
+    "vitest": "^5.1.2"
+  },
+  "build": {
+    "appId": "pk.saleemsuperstore.desktop",
+    "productName": "Saleem Super Store",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "**/*.node"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "npmRebuild": false
+  },
+  "overrides": {
+    "app-builder-lib": {
+      "minimatch": "^11.0.1"
+    },
+    "@electron/universal": {
+      "minimatch": "^11.0.1"
+    }
+  }
+}

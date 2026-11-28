@@ -1,0 +1,26 @@
+Add-Type -AssemblyName System.Drawing
+$assetDirectory = Join-Path $PSScriptRoot '..\assets'
+[System.IO.Directory]::CreateDirectory($assetDirectory) | Out-Null
+$bitmap = [System.Drawing.Bitmap]::new(256,256)
+$graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+$graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+$graphics.Clear([System.Drawing.ColorTranslator]::FromHtml('#702638'))
+$pen = [System.Drawing.Pen]::new([System.Drawing.Color]::White,9)
+$graphics.DrawRectangle($pen,53,110,150,100)
+$points = [System.Drawing.Point[]] @([System.Drawing.Point]::new(44,110),[System.Drawing.Point]::new(68,65),[System.Drawing.Point]::new(188,65),[System.Drawing.Point]::new(212,110),[System.Drawing.Point]::new(44,110))
+$graphics.DrawLines($pen,$points)
+$graphics.DrawLine($pen,88,65,77,110)
+$graphics.DrawLine($pen,128,65,128,110)
+$graphics.DrawLine($pen,168,65,179,110)
+$graphics.DrawRectangle($pen,78,145,35,65)
+$graphics.DrawRectangle($pen,145,145,34,30)
+$memory = [System.IO.MemoryStream]::new()
+$bitmap.Save($memory,[System.Drawing.Imaging.ImageFormat]::Png)
+$png = $memory.ToArray()
+[System.IO.File]::WriteAllBytes((Join-Path $assetDirectory 'icon.png'),$png)
+$output = [System.IO.File]::Create((Join-Path $assetDirectory 'icon.ico'))
+$writer = [System.IO.BinaryWriter]::new($output)
+$writer.Write([UInt16]0); $writer.Write([UInt16]1); $writer.Write([UInt16]1)
+$writer.Write([Byte]0); $writer.Write([Byte]0); $writer.Write([Byte]0); $writer.Write([Byte]0)
+$writer.Write([UInt16]1); $writer.Write([UInt16]32); $writer.Write([UInt32]$png.Length); $writer.Write([UInt32]22); $writer.Write($png)
+$writer.Dispose(); $memory.Dispose(); $pen.Dispose(); $graphics.Dispose(); $bitmap.Dispose()

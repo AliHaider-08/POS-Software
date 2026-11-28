@@ -1,0 +1,81 @@
+# Saleem Super Store user guide
+
+## Accounts and access
+
+Creating an administrator, changing administrator access, or resetting an administrator's password requires confirmation of the current administrator password. This prevents an open session from bypassing financial privacy through user management.
+
+The first person to open the software creates the administrator account. Store its password securely. Administrators manage products, purchases, inventory, customers, suppliers, expenses, settings, backups, and reports. Cashiers use POS, their sales history, the shared cash register, and their own password settings. Administrators can grant cashier discounts, price changes, and credit sales in Settings. Disabling an account preserves its recorded history.
+
+## Products and barcode scanners
+
+Create products before receiving stock. Choose the correct selling unit; quantities are entered in that unit, with up to three decimal places. For example, 0.750 Kilogram means 750 grams. Unit conversions between cartons and pieces are not automatic; receive and sell in the product's configured unit.
+
+Enter the barcode exactly as printed. A barcode must belong to only one product. Code 128 supports custom internal text codes. EAN-13, EAN-8, and UPC-A labels require the appropriate numeric length and check digit. Use the label action on Products to choose the barcode format and number of copies, then print through the system dialog.
+
+Scanners should use keyboard mode with an Enter suffix. In POS, the barcode/search field accepts scans; pressing Enter searches for an exact barcode. Scan the same code again to increase the quantity. For manual name searches, click the matching product. An unknown code shows an error and does not create a product or bill line.
+
+CSV imports need columns `name,barcode,category,unit,purchase_price,selling_price`. Optional columns include `brand,min_stock,expiry_tracking,description,active`. Prices are PKR decimal values and quantities are ordinary selling-unit quantities. Categories and units must already exist. Use `true`/`false` for boolean fields. A matching barcode updates its existing product; an empty/new barcode creates a product. Import validates the entire file and saves all rows atomically. Stock must be received through Purchases, not CSV.
+
+## Purchases and opening stock
+
+Add the supplier, then create a purchase. Select each product and enter quantity, per-unit cost, batch number, and expiry. Use one line per physical batch. Dates are required for products with expiry tracking enabled. The paid amount can be less than the invoice total; the difference becomes supplier credit. Cash payments require an open cash register.
+
+To enter existing stock on first setup, record an opening-stock purchase using accurate costs and batch expiry dates. Supplier opening balances represent older debt; do not duplicate that debt in both an opening balance and an unpaid purchase.
+
+## Billing
+
+Select a registered customer for credit or leave Walk-in selected. Review quantities and, if permitted, prices and discounts. Item discounts are monetary amounts for the whole line; the invoice discount applies to the bill after item discounts. Enter the actual money received. Cash overpayment produces change; a noncash payment must not exceed the invoice total.
+
+Complete sale saves the invoice, item allocations, payment, credit, stock deductions, movements, and audit record together. If eligible stock is insufficient, nothing is saved. Expired and quarantined stock cannot be sold. The system uses the earliest valid expiry first.
+
+Hold a bill by entering a label. It persists across restarts and does not reserve stock. Hold or cancel the current cart before resuming another bill. Stock and prices are validated again when completing the resumed bill. Unsaved carts are not business transactions; use Hold before leaving a bill unfinished.
+
+## Receipts and printers
+
+Configure the business name, address, contact number, logo, footer, printer, and 58 mm or 80 mm receipt width in Settings. Receipt printing uses the Windows printer driver and print dialog. Configure the driver roll width to match. Save PDF is available for electronic copies. Completed receipts can be reprinted from Sales History.
+
+Print a sample before store use and confirm margins, paper cutting, and text legibility. A4 reports use the report print option or PDF export. The application does not install printer drivers or send vendor-specific cash-drawer/cutter commands.
+
+## Inventory, expiry and returns
+
+Inventory & Expiry shows each batch and movement. Filter expiry to today, 3, 7, or 30 days, or view expired/quarantined batches. Physical stock can include expired goods; POS available stock excludes expired and quarantined batches.
+
+To dispose of stock, choose Adjust and enter a negative quantity with Damage, Wastage, or Expired and a clear explanation. Stock-count corrections may be positive or negative. Every change records a movement and administrator audit event. Count each batch separately to reconcile actual shelf quantities.
+
+An administrator can process partial or full returns from Sales History. Enter the returned quantities and reason. Returned goods enter quarantine unless explicitly marked inspected and sellable. Do not approve food, dairy, or frozen goods without checking packaging, storage conditions, and expiry. Expired goods remain blocked. Quarantined batches can later be approved through Inventory after inspection. Returns reduce outstanding customer credit first, then refund the rest through the selected method.
+
+## Customers and suppliers
+
+Statements show original invoices, payments, and customer-return credit adjustments. Record partial or full payments against the current outstanding balance. A payment cannot exceed that balance. Opening balances can be set when creating the contact and are not silently editable afterward. Edit contact details without changing historical invoices.
+
+## Expenses and cash reconciliation
+
+Open the register with the actual drawer float. Cash sales and customer collections increase cash. Cash purchases, supplier payments, expenses, refunds, and withdrawals reduce it. Bank Transfer and other noncash methods are tracked separately.
+
+Expense editing reverses the old cash effect and records the new effect in the current open register. Voiding keeps the original record and reverses its financial effect. At closing, enter counted cash. The system retains any difference instead of changing transactions to hide it.
+
+## Reports
+
+Profit and cash balance figures are hidden on the dashboard. Click **Profit & balances** (or the protected cash balance) to open the private panel. On first use, confirm your administrator login password and set a **separate privacy password** with at least 10 characters. Later openings require this privacy password, even when you are already signed in.
+
+Choose Daily, Monthly, or Yearly, then select the required date, month, or year. Profit uses saved invoices, returns, original batch costs, expenses, and recorded stock losses. The balances section shows **current** register cash, customer credit due, and supplier payables; these balances are independent of the historical profit period selected above.
+
+Close the panel or select **Lock & close** to hide the figures. The panel also locks when you leave the application window and after five minutes. Financial values and access tokens are not saved in browser storage. Profit & loss in Reports uses the same private panel and password, including PDF, CSV, and print exports. Native save/print dialogs may lock the private view while the authorized export finishes.
+
+Use **Settings → Financial privacy** to change a forgotten privacy password by confirming your administrator login password. Cashiers cannot set or unlock the privacy password. Ordinary permitted cashier operations and cash-register reconciliation remain available through their normal modules.
+
+Choose a report and date range. Today, Week, Month, and Year shortcuts set the date range. Inventory and party-balance reports are current snapshots; transaction reports follow the chosen dates. Profit uses original batch costs and recorded refunds, expenses, and stock losses. Unrecorded costs cannot appear in net profit.
+
+PDF reports show PKR and selling-unit quantities. General report CSVs store money in integer paisa and quantities in thousandths, with an explicit note on the reports screen. Product CSVs instead use decimal PKR prices and ordinary quantities for convenient re-import.
+
+## Backups and recovery
+
+Use an attached USB/external drive on a different physical disk. A different partition of the same disk is not enough. Choose a folder in Backup & Restore; the app verifies the drive and creates a first backup. Reconnect the drive every day. Daily backup checks run while the application is open. All versions are kept; review disk space regularly.
+
+Run Validate a backup file or Run full integrity check as needed. To restore, select a backup and confirm the replacement. A recovery copy is created first. Sign in using the accounts contained in that backup. Restore replaces newer transactions with the selected snapshot, so verify the backup date carefully.
+
+Do not manually copy an open database or delete its WAL/SHM files. Do not put the live database on a shared network folder. Keep a separate, secure copy of external backups for protection against theft, fire, or drive loss.
+
+## Support information
+
+Application data is under `%APPDATA%/SaleemSuperStore`, independent of the installation location. Errors are recorded in its `logs` folder. Upgrades must preserve this folder. If startup fails, retain the complete data folder and backups before attempting recovery. Restoring the computer or reinstalling the program does not replace the need for backups.
