@@ -112,7 +112,7 @@ export function ExpensesCash() {
                 .reduce((s: number, m: Row) => s + m.amount, 0),
             )}
           </h2>
-          <p>Sales & customer payments</p>
+          <p>Sales, collections & udhar received</p>
         </div>
         <div className="stat-card">
           <div>
@@ -125,7 +125,7 @@ export function ExpensesCash() {
                 .reduce((s: number, m: Row) => s + m.amount, 0),
             )}
           </h2>
-          <p>Purchases, expenses & refunds</p>
+          <p>Stock, expenses, refunds & udhar paid</p>
         </div>
       </div>
       <div className="tabs">

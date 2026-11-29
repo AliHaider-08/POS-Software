@@ -105,6 +105,25 @@ export const payment = z.object({
   payment_method: text,
   note: z.string().max(500).default(""),
 });
+export const loan = z.object({
+  direction: z.enum(["given", "received"]),
+  name: text,
+  phone: z.string().trim().max(60).default(""),
+  amount: money.refine((v) => v > 0),
+  date,
+  due_date: date.nullable().default(null),
+  payment_method: text,
+  note: z.string().trim().max(500).default(""),
+  request_id: z.string().uuid(),
+});
+export const loanRepayment = z.object({
+  loan_id: id,
+  amount: money.refine((v) => v > 0),
+  date,
+  payment_method: text,
+  note: z.string().trim().max(500).default(""),
+  request_id: z.string().uuid(),
+});
 export const returns = z.object({
   sale_id: id,
   items: z

@@ -4,7 +4,7 @@
 
 Creating an administrator, changing administrator access, or resetting an administrator's password requires confirmation of the current administrator password. This prevents an open session from bypassing financial privacy through user management.
 
-The first person to open the software creates the administrator account. Store its password securely. Administrators manage products, purchases, inventory, customers, suppliers, expenses, settings, backups, and reports. Cashiers use POS, their sales history, the shared cash register, and their own password settings. Administrators can grant cashier discounts, price changes, and credit sales in Settings. Disabling an account preserves its recorded history.
+The first person to open the software creates the administrator account. Store its password securely. Administrators manage products, udhar, inventory, customers, suppliers, expenses, settings, backups, and reports. Cashiers use POS, their sales history, the shared cash register, and their own password settings. Administrators can grant cashier discounts, price changes, and credit sales in Settings. Disabling an account preserves its recorded history.
 
 ## Products and barcode scanners
 
@@ -14,13 +14,27 @@ Enter the barcode exactly as printed. A barcode must belong to only one product.
 
 Scanners should use keyboard mode with an Enter suffix. In POS, the barcode/search field accepts scans; pressing Enter searches for an exact barcode. Scan the same code again to increase the quantity. For manual name searches, click the matching product. An unknown code shows an error and does not create a product or bill line.
 
-CSV imports need columns `name,barcode,category,unit,purchase_price,selling_price`. Optional columns include `brand,min_stock,expiry_tracking,description,active`. Prices are PKR decimal values and quantities are ordinary selling-unit quantities. Categories and units must already exist. Use `true`/`false` for boolean fields. A matching barcode updates its existing product; an empty/new barcode creates a product. Import validates the entire file and saves all rows atomically. Stock must be received through Purchases, not CSV.
+The left side of POS contains the scan field, recent-scan feedback, and searchable product shortcuts. The right side shows the live bill, quantities, prices, discounts, total, payment, and change. Repeated scans update the same bill line. Scans and quantity increases that exceed available stock are rejected. Use **Price / discount** to reveal permitted line adjustments. Long bills scroll inside the item list while payment controls remain visible.
 
-## Purchases and opening stock
+Press **F2** to focus the barcode field, **F4** to enter the amount received, and **F8** to complete the sale. Shortcuts are disabled while a dialog is open or a sale is processing. **Exact amount** fills the total due; cash amount shortcuts fill a selected note amount. Review the change or remaining customer credit before completing payment. After saving, print the receipt or save a PDF, then choose **Start next sale** to return to scanning.
 
-Add the supplier, then create a purchase. Select each product and enter quantity, per-unit cost, batch number, and expiry. Use one line per physical batch. Dates are required for products with expiry tracking enabled. The paid amount can be less than the invoice total; the difference becomes supplier credit. Cash payments require an open cash register.
+CSV imports need columns `name,barcode,category,unit,purchase_price,selling_price`. Optional columns include `brand,min_stock,expiry_tracking,description,active`. Prices are PKR decimal values and quantities are ordinary selling-unit quantities. Categories and units must already exist. Use `true`/`false` for boolean fields. A matching barcode updates its existing product; an empty/new barcode creates a product. Import validates the entire file and saves all rows atomically. Receive stock through Inventory & Expiry → Receive stock. CSV imports update product details.
+
+## Stock receipts and opening stock
+
+Add the supplier, then open Inventory & Expiry → Receive stock. Select each product and enter quantity, per-unit cost, batch number, and expiry. Use one line per physical batch. Dates are required for products with expiry tracking enabled. The paid amount can be less than the invoice total; the difference becomes supplier credit. Cash payments require an open cash register.
 
 To enter existing stock on first setup, record an opening-stock purchase using accurate costs and batch expiry dates. Supplier opening balances represent older debt; do not duplicate that debt in both an opening balance and an unpaid purchase.
+
+## Udhar / Loans
+
+The Udhar page replaces the Purchases navigation entry. Select **New udhar**, choose money lent (to receive) or borrowed (to repay), and enter the person’s name, optional phone, amount, loan date, optional due date, payment method, and notes. Loans are saved locally and included in backups.
+
+Use **Record repayment** for partial or full repayment. Outstanding balances update automatically; overpayment is rejected. History retains every repayment and the person who recorded it. Search by name, phone, or reference, and filter by loan direction or Outstanding, Overdue, and Settled status. A loan is overdue after its due date while a balance remains.
+
+Cash lending reduces the open register; borrowing increases it. Repayments reverse that direction. Cash entries require an open register and are posted to the current session, even when the loan or repayment date is earlier. Noncash methods do not change drawer cash. Loan principal and repayments do not count as sales, expenses, or profit. Administrator access is required.
+
+This register tracks standalone money loans. Credit sales, supplier invoices, and their payments remain in Customers and Suppliers; do not enter the same debt in both places. Existing purchase invoices remain available in Reports and supplier statements.
 
 ## Billing
 

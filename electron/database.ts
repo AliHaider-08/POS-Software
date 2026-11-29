@@ -52,7 +52,7 @@ export function openDatabase(filename: string): DB {
   const current = db
     .prepare("SELECT MAX(version) AS version FROM schema_migrations")
     .get() as { version: number | null };
-  if ((current.version || 0) > 4) {
+  if ((current.version || 0) > 6) {
     db.close();
     throw new Error("Database belongs to a newer application version.");
   }
@@ -137,6 +137,73 @@ export function openDatabase(filename: string): DB {
       CREATE INDEX idx_returns_date ON sale_returns(created_at);
       CREATE INDEX idx_expenses_date ON expenses(date,voided);`);
       db.prepare("INSERT INTO schema_migrations(version) VALUES(4)").run();
+    })();
+  if ((current.version || 0) < 5)
+    db.transaction(() => {
+      db.exec(`CREATE TABLE loans(
+        id INTEGER PRIMARY KEY,
+        direction TEXT NOT NULL CHECK(direction IN ('given','received')),
+        name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '',
+        amount INTEGER NOT NULL CHECK(amount>0),
+        date TEXT NOT NULL, due_date TEXT,
+        payment_method TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        request_id TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL DEFAULT(datetime('now','localtime'))
+      );
+      CREATE TABLE loan_repayments(
+        id INTEGER PRIMARY KEY, loan_id INTEGER NOT NULL REFERENCES loans(id),
+        amount INTEGER NOT NULL CHECK(amount>0), date TEXT NOT NULL,
+        payment_method TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        request_id TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL DEFAULT(datetime('now','localtime'))
+      );
+      CREATE INDEX idx_loan_repayments_loan ON loan_repayments(loan_id,date);`);
+      db.prepare("INSERT INTO schema_migrations(version) VALUES(5)").run();
+    })();
+  if ((current.version || 0) < 6)
+    db.transaction(() => {
+      // Keep product references intact while replacing the old store categories.
+      db.prepare("INSERT OR IGNORE INTO categories(name) VALUES(?)").run(
+        "Drinks",
+      );
+      const drinks = db
+        .prepare("SELECT id FROM categories WHERE name=?")
+        .get("Drinks") as { id: number };
+      const beverages = db
+        .prepare(
+          "SELECT id FROM categories WHERE lower(trim(name)) IN ('beverage','beverages')",
+        )
+        .all() as { id: number }[];
+      for (const category of beverages) {
+        db.prepare("UPDATE products SET category_id=? WHERE category_id=?").run(
+          drinks.id,
+          category.id,
+        );
+        db.prepare("DELETE FROM categories WHERE id=?").run(category.id);
+      }
+      db.prepare("UPDATE categories SET active=1 WHERE id=?").run(drinks.id);
+      const groceries = db
+        .prepare(
+          "SELECT id FROM categories WHERE lower(trim(name)) IN ('grocery','groceries','grocery items')",
+        )
+        .all() as { id: number }[];
+      if (groceries.length) {
+        db.prepare("INSERT OR IGNORE INTO categories(name) VALUES(?)").run(
+          "Other Products",
+        );
+        const other = db
+          .prepare("SELECT id FROM categories WHERE name=?")
+          .get("Other Products") as { id: number };
+        for (const category of groceries) {
+          db.prepare(
+            "UPDATE products SET category_id=? WHERE category_id=?",
+          ).run(other.id, category.id);
+          db.prepare("DELETE FROM categories WHERE id=?").run(category.id);
+        }
+      }
+      db.prepare("INSERT INTO schema_migrations(version) VALUES(6)").run();
     })();
   db.pragma("trusted_schema = OFF");
   return db;

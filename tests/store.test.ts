@@ -97,6 +97,12 @@ describe("phases 1–3: migrations, authentication and permissions", () => {
     expect(s.dashboard().products).toBe(0);
     expect(s.db.pragma("foreign_keys", { simple: true })).toBe(1);
     expect(s.settings().address).toBe("");
+    const names = s
+      .dispatch("catalog")
+      .categories.map((category: Row) => category.name);
+    expect(names).toContain("Drinks");
+    expect(names).not.toContain("Grocery Items");
+    expect(names).not.toContain("Beverages");
   });
   it("hashes credentials, rejects wrong passwords and requires login", () => {
     const row = s.one("SELECT * FROM users");
@@ -133,7 +139,7 @@ describe("phases 4–12: catalog, billing, purchases, batches and FEFO", () => {
       s.saveProduct({
         name: "Duplicate",
         barcode: "8961000012345",
-        category_id: 1,
+        category_id: 2,
         unit_id: 1,
         purchase_price: 0,
         selling_price: 0,
@@ -239,11 +245,12 @@ describe("phases 13–17: adjustments, ledgers, refunds, expenses and reports", 
       name: "Regular customer",
       opening_balance: 12000,
     });
+    const categories = s.dispatch("catalog").categories;
     const products = entries.map(([name, unit, cost, price, expires], i) => {
       const id = s.saveProduct({
         name,
         barcode: `SSS-${i}`,
-        category_id: (i % 11) + 1,
+        category_id: categories[i % categories.length].id,
         unit_id: unit,
         purchase_price: cost,
         selling_price: price,

@@ -28,7 +28,7 @@ export function validateBackup(filename: string) {
     const migration = db
       .prepare("SELECT MAX(version) AS version FROM schema_migrations")
       .get() as Row;
-    if (![1, 2, 3, 4].includes(migration.version))
+    if (![1, 2, 3, 4, 5, 6].includes(migration.version))
       throw new Error("Backup version is not supported.");
     const expected = openDatabase(":memory:");
     try {
@@ -38,6 +38,11 @@ export function validateBackup(filename: string) {
         )
         .all() as Row[];
       for (const { name } of tables) {
+        if (
+          migration.version < 5 &&
+          ["loans", "loan_repayments"].includes(name)
+        )
+          continue;
         const required = (
           expected.pragma(`table_info(${name})`) as Row[]
         ).filter(

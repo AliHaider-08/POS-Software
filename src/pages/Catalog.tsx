@@ -106,7 +106,7 @@ export function Products() {
         </div>
         <div>
           <span>
-            <small>Stock enters through Purchases</small>
+            <small>Receive stock in Inventory & Expiry</small>
             <b>Every movement is recorded</b>
           </span>
         </div>

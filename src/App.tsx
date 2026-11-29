@@ -4,7 +4,7 @@ import {
   ShoppingCart,
   Package,
   Tags,
-  Truck,
+  HandCoins,
   ReceiptText,
   Boxes,
   Users,
@@ -28,7 +28,8 @@ import DigitalClock from "./components/DigitalClock";
 import Dashboard from "./pages/Dashboard";
 import POS from "./pages/POS";
 import { Products, Categories, Parties } from "./pages/Catalog";
-import { Purchases, Sales, Inventory } from "./pages/Transactions";
+import { Sales, Inventory } from "./pages/Transactions";
+import Udhar from "./pages/Udhar";
 import {
   ExpensesCash,
   Reports,
@@ -48,7 +49,7 @@ const groups = [
     items: [
       ["Products", Package],
       ["Categories", Tags],
-      ["Purchases", Truck],
+      ["Udhar / Loans", HandCoins],
       ["Sales History", ReceiptText],
       ["Inventory & Expiry", Boxes],
       ["Customers", Users],
@@ -207,7 +208,7 @@ export default function App() {
     "POS / New Sale": <POS />,
     Products: <Products />,
     Categories: <Categories />,
-    Purchases: <Purchases />,
+    "Udhar / Loans": <Udhar />,
     "Sales History": <Sales />,
     "Inventory & Expiry": <Inventory />,
     Customers: <Parties kind="customer" />,
@@ -334,9 +335,10 @@ export default function App() {
                 <b>Getting started</b>
                 <p>
                   Open a cash register in Expenses & Cash, add products and
-                  suppliers, then receive stock through Purchases. Use POS to
-                  scan a barcode and press Enter. Configure an external backup
-                  drive in Backup & Restore.
+                  suppliers, then receive stock in Inventory & Expiry. Track
+                  money lent and borrowed in Udhar / Loans. Use POS to scan a
+                  barcode and press Enter. Configure an external backup drive in
+                  Backup & Restore.
                 </p>
               </div>
               <button className="btn" onClick={() => setHelp(false)}>

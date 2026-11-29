@@ -18,7 +18,11 @@ Financial privacy uses a separate scrypt-hashed password in a private setting ex
 
 Schema migration 4 adds financial date indexes and marks the privacy-capable database version. Older application versions reject this newer database rather than opening it with an older dashboard that exposes profit. Existing records are preserved; supported older backups migrate forward on restore.
 
+Schema migration 5 adds `loans` and `loan_repayments`. The Udhar page manages standalone money lent/borrowed with due dates, immutable repayment history, and administrator-only operations. UUID request IDs prevent duplicate loan and repayment retries; transactions atomically save audit events and signed cash movements. Outstanding principal is derived from the original amount less repayments. Loan principal does not enter profit or invoice party balances. Stock receiving is available within Inventory & Expiry. Supported older backups remain valid and migrate forward on restore.
+
 ## Arithmetic and stock
+
+Schema migration 6 replaces Beverages with Drinks and removes Grocery Items. Existing beverage products move to Drinks; grocery products move to Other Products. Category references and product records are preserved, including when Drinks already exists.
 
 Money is integer paisa (PKR × 100). Quantities are integer thousandths of the configured selling unit. `1000` means one kilogram when the unit is Kilogram, or one piece when the unit is Piece. Display and receipt formatting convert at the edges; SQL stores integers. Price × quantity is rounded once to paisa, with a safe-integer guard.
 

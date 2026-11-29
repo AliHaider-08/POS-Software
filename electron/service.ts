@@ -965,6 +965,96 @@ export class StoreService {
       this.audit("payment_recorded", p);
     })();
   }
+  loans() {
+    this.requireAdmin();
+    return this.all(`SELECT l.*,COALESCE(r.repaid,0) AS repaid,
+      l.amount-COALESCE(r.repaid,0) AS balance FROM loans l
+      LEFT JOIN (SELECT loan_id,SUM(amount) AS repaid FROM loan_repayments GROUP BY loan_id) r
+      ON r.loan_id=l.id ORDER BY l.date DESC,l.id DESC`);
+  }
+  createLoan(payload: unknown) {
+    this.requireAdmin();
+    const p = V.loan.parse(payload);
+    return this.db.transaction(() => {
+      const existing = this.one(
+        "SELECT id FROM loans WHERE request_id=?",
+        p.request_id,
+      );
+      if (existing) return existing.id;
+      this.method(p.payment_method);
+      if (p.date > today())
+        throw new Error("Loan date cannot be in the future.");
+      if (p.due_date && p.due_date < p.date)
+        throw new Error("Due date cannot precede the loan date.");
+      const id = Number(
+        this.run(
+          "INSERT INTO loans(direction,name,phone,amount,date,due_date,payment_method,note,user_id,request_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
+          p.direction,
+          p.name,
+          p.phone,
+          p.amount,
+          p.date,
+          p.due_date,
+          p.payment_method,
+          p.note,
+          this.user!.id,
+          p.request_id,
+        ).lastInsertRowid,
+      );
+      this.cash(
+        p.direction === "given" ? -p.amount : p.amount,
+        `loan_${p.direction}`,
+        `UDH-${id} · ${p.name}`,
+        p.payment_method,
+      );
+      this.audit("loan_created", { id, ...p });
+      return id;
+    })();
+  }
+  repayLoan(payload: unknown) {
+    this.requireAdmin();
+    const p = V.loanRepayment.parse(payload);
+    return this.db.transaction(() => {
+      const existing = this.one(
+        "SELECT id FROM loan_repayments WHERE request_id=?",
+        p.request_id,
+      );
+      if (existing) return existing.id;
+      this.method(p.payment_method);
+      const loan = this.one("SELECT * FROM loans WHERE id=?", p.loan_id);
+      if (!loan) throw new Error("Loan not found.");
+      if (p.date > today() || p.date < loan.date)
+        throw new Error(
+          "Repayment date must be between the loan date and today.",
+        );
+      const repaid = this.one(
+        "SELECT COALESCE(SUM(amount),0) AS total FROM loan_repayments WHERE loan_id=?",
+        p.loan_id,
+      ).total;
+      if (p.amount > loan.amount - repaid)
+        throw new Error("Repayment exceeds outstanding balance.");
+      const id = Number(
+        this.run(
+          "INSERT INTO loan_repayments(loan_id,amount,date,payment_method,note,user_id,request_id) VALUES(?,?,?,?,?,?,?)",
+          p.loan_id,
+          p.amount,
+          p.date,
+          p.payment_method,
+          p.note,
+          this.user!.id,
+          p.request_id,
+        ).lastInsertRowid,
+      );
+      this.cash(
+        loan.direction === "given" ? p.amount : -p.amount,
+        "loan_repayment",
+        `UDH-${loan.id} · ${loan.name}`,
+        p.payment_method,
+      );
+      this.audit("loan_repayment_recorded", { id, ...p });
+      return id;
+    })();
+  }
   report(payload: unknown): Row[] {
     this.requireAdmin();
     const p = z
@@ -1367,6 +1457,25 @@ export class StoreService {
           );
           this.audit("quarantine_approved", p);
         })();
+      }
+      case "loans":
+        return this.loans();
+      case "loan.create":
+        return this.createLoan(payload);
+      case "loan.repay":
+        return this.repayLoan(payload);
+      case "loan.detail": {
+        this.requireAdmin();
+        const id = V.id.parse(payload);
+        const loan = this.loans().find((r) => r.id === id);
+        if (!loan) throw new Error("Loan not found.");
+        return {
+          ...loan,
+          repayments: this.all(
+            "SELECT r.*,u.name AS recorded_by FROM loan_repayments r JOIN users u ON u.id=r.user_id WHERE loan_id=? ORDER BY r.date DESC,r.id DESC",
+            id,
+          ),
+        };
       }
       case "customers":
       case "suppliers":

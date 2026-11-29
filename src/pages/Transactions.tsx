@@ -15,7 +15,6 @@ import {
 import {
   api,
   Badge,
-  Confirm,
   day,
   Field,
   Form,
@@ -33,145 +32,7 @@ import {
   useData,
 } from "../lib";
 import type { Row } from "../../shared/types";
-export function Purchases() {
-  const { data: rows, error, loading } = useData<Row[]>("purchases");
-  const { data: catalog } = useData("catalog");
-  const { data: suppliers } = useData<Row[]>("suppliers");
-  const [search, setSearch] = useState("");
-  const [add, setAdd] = useState(false);
-  const [detail, setDetail] = useState<Row | null>(null);
-  return (
-    <>
-      <PageHeading
-        title="Purchases"
-        subtitle="Receive products, track batches, and manage supplier credit."
-        actions={
-          <button className="btn primary" onClick={() => setAdd(true)}>
-            <Plus size={17} />
-            New purchase
-          </button>
-        }
-      />
-      <div className="metric-strip">
-        <div>
-          <span>
-            <small>Purchase invoices</small>
-            <b>{rows?.length || 0}</b>
-          </span>
-        </div>
-        <div>
-          <span>
-            <small>Total purchased</small>
-            <b>{money(rows?.reduce((s, r) => s + r.total, 0))}</b>
-          </span>
-        </div>
-      </div>
-      <Section title="Purchase history">
-        <div className="toolbar">
-          <SearchBox
-            value={search}
-            onChange={setSearch}
-            placeholder="Search invoice, supplier, or date…"
-          />
-        </div>
-        <State loading={loading} error={error}>
-          <Table
-            rows={(rows || []).filter((r) =>
-              `${r.invoice} ${r.supplier} ${r.date}`
-                .toLowerCase()
-                .includes(search.toLowerCase()),
-            )}
-            empty="No purchases recorded"
-            onRow={async (r) => setDetail(await api("purchase.detail", r.id))}
-            columns={[
-              {
-                key: "invoice",
-                label: "Invoice",
-                render: (r) => <b className="invoice-text">{r.invoice}</b>,
-              },
-              { key: "date", label: "Purchase date" },
-              { key: "supplier", label: "Supplier" },
-              { key: "total", label: "Total", render: (r) => money(r.total) },
-              { key: "paid", label: "Paid", render: (r) => money(r.paid) },
-              {
-                key: "balance",
-                label: "Credit on invoice",
-                render: (r) => (
-                  <Badge tone={r.total > r.paid ? "amber" : "green"}>
-                    {money(r.total - r.paid)}
-                  </Badge>
-                ),
-              },
-              { key: "payment_method", label: "Method" },
-            ]}
-          />
-        </State>
-      </Section>
-      {add && catalog && suppliers && (
-        <PurchaseForm
-          catalog={catalog}
-          suppliers={suppliers}
-          onClose={() => setAdd(false)}
-        />
-      )}
-      {detail && (
-        <Modal
-          title={detail.invoice}
-          subtitle={`${detail.supplier} · ${detail.date}`}
-          onClose={() => setDetail(null)}
-          wide
-        >
-          <div className="modal-body">
-            <Table
-              rows={detail.items}
-              columns={[
-                { key: "product", label: "Product" },
-                { key: "batch_number", label: "Batch" },
-                { key: "expiry_date", label: "Expiry" },
-                {
-                  key: "quantity",
-                  label: "Quantity",
-                  render: (r) => qty(r.quantity),
-                },
-                {
-                  key: "unit_cost",
-                  label: "Unit cost",
-                  render: (r) => money(r.unit_cost),
-                },
-                { key: "total", label: "Total", render: (r) => money(r.total) },
-              ]}
-            />
-            <div className="invoice-totals">
-              <div>
-                Total <b>{money(detail.total)}</b>
-              </div>
-              <div>
-                Paid <b>{money(detail.paid)}</b>
-              </div>
-              <div>
-                Credit <b>{money(detail.total - detail.paid)}</b>
-              </div>
-            </div>
-            <button
-              className="btn primary"
-              onClick={() =>
-                perform(
-                  "purchase.print",
-                  detail.id,
-                  "Purchase invoice sent to printer",
-                ).catch(() => {})
-              }
-            >
-              <Printer size={17} />
-              Print purchase invoice
-            </button>
-          </div>
-        </Modal>
-      )}
-    </>
-  );
-}
-function PurchaseForm({
+function StockReceiptForm({
   catalog,
   suppliers,
   onClose,
@@ -191,13 +52,13 @@ function PurchaseForm({
   }
   return (
     <Modal
-      title="Receive a purchase"
+      title="Receive stock"
       subtitle="Stock and supplier balances update together when this invoice is saved."
       onClose={onClose}
       wide
     >
       <Form
-        submit="Complete purchase"
+        submit="Receive stock"
         onCancel={onClose}
         onSubmit={async (f) => {
           await perform(
@@ -766,6 +627,9 @@ function ReturnForm({
   );
 }
 export function Inventory() {
+  const { data: catalog } = useData("catalog");
+  const { data: suppliers } = useData<Row[]>("suppliers");
+  const [receive, setReceive] = useState(false);
   const { data, error, loading } = useData("inventory");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
@@ -797,10 +661,7 @@ export function Inventory() {
         title="Inventory & expiry"
         subtitle="Follow every batch, monitor freshness, and maintain accurate stock."
         actions={
-          <button
-            className="btn primary"
-            onClick={() => useApp.getState().navigate("Purchases")}
-          >
+          <button className="btn primary" onClick={() => setReceive(true)}>
             <Plus size={17} />
             Receive stock
           </button>
@@ -1001,6 +862,13 @@ export function Inventory() {
           )}
         </State>
       </Section>
+      {receive && catalog && suppliers && (
+        <StockReceiptForm
+          catalog={catalog}
+          suppliers={suppliers}
+          onClose={() => setReceive(false)}
+        />
+      )}
       {adjust && (
         <Modal
           title="Adjust batch stock"

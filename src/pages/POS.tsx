@@ -6,8 +6,6 @@ import {
   Minus,
   Trash2,
   Pause,
-  Play,
-  ShoppingCart,
   Printer,
   CheckCircle2,
   X,
@@ -15,6 +13,9 @@ import {
   Banknote,
   Package,
   RotateCcw,
+  Users,
+  ReceiptText,
+  Keyboard,
 } from "lucide-react";
 import { create } from "zustand";
 import type { Row } from "../../shared/types";
@@ -80,7 +81,19 @@ export default function POS() {
   const [hold, setHold] = useState(false);
   const [cancel, setCancel] = useState(false);
   const [completed, setCompleted] = useState<Row | null>(null);
+  const [scanFocused, setScanFocused] = useState(false);
+  const [lastScan, setLastScan] = useState<{
+    id: number;
+    name: string;
+    quantity: number;
+  } | null>(null);
+  const [editPrices, setEditPrices] = useState(false);
   const scan = useRef<HTMLInputElement>(null);
+  const billLines = useRef<HTMLDivElement>(null);
+  const scannedLine = useRef<HTMLDivElement>(null);
+  const paymentInput = useRef<HTMLInputElement>(null);
+  const checkoutLock = useRef(false);
+  const modalOpen = !!(held || hold || cancel || completed);
   useEffect(() => {
     if (user && cart.owner_id !== user.id) {
       cart.clear();
@@ -102,7 +115,74 @@ export default function POS() {
   );
   const total = Math.max(0, subtotal - cart.discount);
   const paid = Math.round(Number(received || 0) * 100);
+  const canCredit =
+    user?.role === "admin" || data?.settings.allow_cashier_credit;
+  const credit = Math.max(0, total - paid);
+  const paymentError =
+    cart.items.length && credit > 0
+      ? !cart.customer_id
+        ? "Enter payment, or select a customer for credit."
+        : !canCredit
+          ? "Credit sales require administrator permission."
+          : ""
+      : method !== "Cash" && paid > total
+        ? "Noncash payment cannot exceed the bill total."
+        : "";
+  const visibleProducts = products.filter(
+    (p: Row) =>
+      (!category || p.category_id === Number(category)) &&
+      `${p.name} ${p.barcode}`.toLowerCase().includes(query.toLowerCase()),
+  );
+  useEffect(() => {
+    const container = billLines.current;
+    const line = scannedLine.current;
+    if (!container || !line) return;
+    const viewport = container.getBoundingClientRect();
+    const item = line.getBoundingClientRect();
+    if (item.bottom > viewport.bottom)
+      container.scrollTop += item.bottom - viewport.bottom;
+    else if (item.top < viewport.top)
+      container.scrollTop += item.top - viewport.top;
+  }, [lastScan]);
+  useEffect(() => {
+    const handle = (e: KeyboardEvent) => {
+      if (modalOpen || busy || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key === "F2") {
+        e.preventDefault();
+        scan.current?.focus();
+        scan.current?.select();
+      }
+      if (e.key === "F4") {
+        e.preventDefault();
+        paymentInput.current?.focus();
+        paymentInput.current?.select();
+      }
+      if (e.key === "F8") {
+        e.preventDefault();
+        void checkout();
+      }
+    };
+    window.addEventListener("keydown", handle);
+    return () => window.removeEventListener("keydown", handle);
+  });
+  useEffect(() => {
+    if (!loading && !modalOpen && data?.settings.scanner_auto_focus)
+      scan.current?.focus();
+  }, [modalOpen, loading]);
   function change(id: number, patch: Partial<CartLine>) {
+    const product = products.find((p: Row) => p.id === id);
+    if (
+      patch.quantity !== undefined &&
+      (!Number.isSafeInteger(patch.quantity) ||
+        patch.quantity <= 0 ||
+        (product && patch.quantity > product.sellable_stock))
+    ) {
+      notify(
+        `Only ${qty(product?.sellable_stock || 0)} ${product?.unit || ""} available for ${product?.name || "this product"}.`,
+        true,
+      );
+      return;
+    }
     cart.set({
       items: cart.items.map((i) =>
         i.product_id === id ? { ...i, ...patch } : i,
@@ -112,29 +192,46 @@ export default function POS() {
   function add(p: Row) {
     if (p.sellable_stock <= 0) {
       notify("No eligible stock available for this product.", true);
+      setLastScan(null);
+      setQuery("");
+      scan.current?.focus();
       return;
     }
     const existing = cart.items.find((i) => i.product_id === p.id);
-    if (existing) change(p.id, { quantity: existing.quantity + 1000 });
+    const quantity = existing
+      ? existing.quantity + 1000
+      : Math.min(1000, p.sellable_stock);
+    if (quantity > p.sellable_stock) {
+      notify(
+        `Only ${qty(p.sellable_stock)} ${p.unit} available for ${p.name}.`,
+        true,
+      );
+      setQuery("");
+      scan.current?.focus();
+      return;
+    }
+    if (existing) change(p.id, { quantity });
     else
       cart.set({
         items: [
           ...cart.items,
           {
             product_id: p.id,
-            quantity: 1000,
+            quantity,
             unit_price: p.selling_price,
             discount: 0,
           },
         ],
       });
     setQuery("");
+    setLastScan({ id: p.id, name: p.name, quantity });
     scan.current?.focus();
   }
   function scanCode() {
     const found = products.find((p: Row) => p.barcode === query.trim());
     if (found) add(found);
     else {
+      setLastScan(null);
       notify(
         `Unknown barcode: ${query}. Search the product name or register this barcode in Products.`,
         true,
@@ -144,7 +241,13 @@ export default function POS() {
     }
   }
   async function checkout() {
-    if (!cart.items.length) return;
+    if (!cart.items.length || checkoutLock.current || modalOpen) return;
+    if (paymentError) {
+      notify(paymentError, true);
+      paymentInput.current?.focus();
+      return;
+    }
+    checkoutLock.current = true;
     setBusy(true);
     try {
       const result = await perform(
@@ -163,397 +266,575 @@ export default function POS() {
       setCompleted({ ...result, change: Math.max(0, paid - total) });
       cart.clear();
       setReceived("");
+      setLastScan(null);
     } catch {
     } finally {
       setBusy(false);
+      checkoutLock.current = false;
     }
   }
   return (
     <>
-      <PageHeading
-        title="Point of sale"
-        subtitle="Scan. Add. Checkout. A simple way to keep your counter moving."
-        actions={
-          <>
-            <button
-              className="btn"
-              onClick={async () => setHeld(await api("held.list"))}
+      <div className="pos-workspace">
+        <PageHeading
+          title="Point of sale"
+          subtitle="Scan products on the left. Review the bill and take payment on the right."
+          actions={
+            <>
+              <button
+                className="btn"
+                onClick={async () => {
+                  try {
+                    setHeld(await api("held.list"));
+                  } catch (e) {
+                    notify(
+                      e instanceof Error
+                        ? e.message
+                        : "Unable to load held bills.",
+                      true,
+                    );
+                  }
+                }}
+              >
+                <Pause size={16} />
+                Held bills
+              </button>
+              <span className="pos-cashier">
+                <Users size={16} />
+                {user?.name}
+              </span>
+            </>
+          }
+        />
+        <State loading={loading} error={error}>
+          {data && (
+            <fieldset
+              className="pos-layout"
+              disabled={busy}
+              aria-label="Checkout workspace"
             >
-              <Play size={16} />
-              Held bills
-            </button>
-            <span className="date-chip">
-              <span className="status-dot" />
-              Cashier: {user?.name}
-            </span>
-          </>
-        }
-      />
-      <State loading={loading} error={error}>
-        {data && (
-          <div className="pos-layout">
-            <section className="card pos-catalog">
-              <div className="pos-search">
-                <Barcode size={23} />
-                <input
-                  ref={scan}
-                  aria-label="Scan barcode or search products"
-                  placeholder="Scan barcode or search products…"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && query.trim()) {
-                      e.preventDefault();
-                      scanCode();
-                    }
-                  }}
-                />
-                <kbd>ENTER</kbd>
-              </div>
-              <div className="category-chips">
-                <button
-                  className={!category ? "selected" : ""}
-                  onClick={() => setCategory("")}
+              <section
+                className="card pos-catalog"
+                aria-label="Barcode scanning and products"
+              >
+                <header className="pos-scan-heading">
+                  <span className="pos-scan-icon">
+                    <Barcode size={26} />
+                  </span>
+                  <div>
+                    <h2>Scan a product</h2>
+                    <p>Use your barcode scanner, or search by name.</p>
+                  </div>
+                  <kbd>F2</kbd>
+                </header>
+                <div
+                  className={`pos-search ${scanFocused ? "is-focused" : ""}`}
                 >
-                  All products
-                </button>
-                {data.categories
-                  .filter(
-                    (c: Row) =>
-                      c.active &&
-                      products.some((p: Row) => p.category_id === c.id),
-                  )
-                  .map((c: Row) => (
+                  <Search size={20} />
+                  <input
+                    ref={scan}
+                    aria-label="Scan barcode or search products"
+                    placeholder="Scan barcode or type product name"
+                    value={query}
+                    autoComplete="off"
+                    spellCheck={false}
+                    onFocus={() => setScanFocused(true)}
+                    onBlur={() => setScanFocused(false)}
+                    onChange={(e) => setQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && query.trim()) {
+                        e.preventDefault();
+                        scanCode();
+                      }
+                    }}
+                  />
+                  {query && (
                     <button
-                      className={category === String(c.id) ? "selected" : ""}
-                      key={c.id}
-                      onClick={() => setCategory(String(c.id))}
+                      className="icon-btn"
+                      aria-label="Clear product search"
+                      onClick={() => {
+                        setQuery("");
+                        scan.current?.focus();
+                      }}
                     >
-                      {c.name}
+                      <X size={16} />
                     </button>
-                  ))}
-              </div>
-              <div className="pos-products">
-                {products.length ? (
-                  products
+                  )}
+                  <button
+                    className="pos-scan-submit"
+                    aria-label="Add scanned barcode"
+                    disabled={!query.trim()}
+                    onClick={scanCode}
+                  >
+                    Add <kbd>↵</kbd>
+                  </button>
+                </div>
+                <div className="pos-scan-feedback" aria-live="polite">
+                  {lastScan &&
+                  cart.items.some((line) => line.product_id === lastScan.id) ? (
+                    <>
+                      <CheckCircle2 size={16} />
+                      <span>
+                        <b>{lastScan.name}</b> added ·{" "}
+                        {qty(
+                          cart.items.find(
+                            (line) => line.product_id === lastScan.id,
+                          )?.quantity || 0,
+                        )}{" "}
+                        on bill
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Barcode size={16} />
+                      <span>
+                        {scanFocused
+                          ? "Ready to scan. Each scan adds to the current bill."
+                          : "Press F2 or click the scan field to scan a product."}
+                      </span>
+                    </>
+                  )}
+                </div>
+                <div className="pos-browse-heading">
+                  <h3>Quick add products</h3>
+                  <span>{visibleProducts.length} results</span>
+                </div>
+                <div className="category-chips">
+                  <button
+                    className={!category ? "selected" : ""}
+                    onClick={() => {
+                      setCategory("");
+                      scan.current?.focus();
+                    }}
+                  >
+                    All products
+                  </button>
+                  {data.categories
                     .filter(
-                      (p: Row) =>
-                        (!category || p.category_id === Number(category)) &&
-                        `${p.name} ${p.barcode}`
-                          .toLowerCase()
-                          .includes(query.toLowerCase()),
+                      (c: Row) =>
+                        c.active &&
+                        products.some((p: Row) => p.category_id === c.id),
                     )
-                    .map((p: Row) => (
+                    .map((c: Row) => (
+                      <button
+                        key={c.id}
+                        className={category === String(c.id) ? "selected" : ""}
+                        onClick={() => {
+                          setCategory(String(c.id));
+                          scan.current?.focus();
+                        }}
+                      >
+                        {c.name}
+                      </button>
+                    ))}
+                </div>
+                <div className="pos-products">
+                  {visibleProducts.length ? (
+                    visibleProducts.map((p: Row) => (
                       <button
                         className="pos-product"
                         key={p.id}
                         onClick={() => add(p)}
-                        disabled={!p.sellable_stock}
+                        disabled={p.sellable_stock <= 0}
                       >
-                        <div className="pos-product-icon">
-                          <Package size={27} />
-                          <span className="product-plus">
-                            <Plus size={15} />
+                        <span className="pos-product-icon">
+                          <Package size={21} />
+                        </span>
+                        <span className="pos-product-copy">
+                          <b>{p.name}</b>
+                          <small>{p.barcode || p.category}</small>
+                          <span
+                            className={
+                              p.sellable_stock <= p.min_stock
+                                ? "stock-warning"
+                                : "stock-count"
+                            }
+                          >
+                            {p.sellable_stock > 0
+                              ? `${qty(p.sellable_stock)} ${p.unit} available`
+                              : "Out of stock"}
                           </span>
-                        </div>
-                        <small>{p.category}</small>
-                        <b>{p.name}</b>
-                        <div>
+                        </span>
+                        <span className="pos-product-price">
                           <strong>{money(p.selling_price)}</strong>
-                          <span>/ {p.unit}</span>
-                        </div>
-                        <span
-                          className={
-                            p.sellable_stock <= p.min_stock
-                              ? "stock-warning"
-                              : "stock-count"
-                          }
-                        >
-                          {qty(p.sellable_stock)} available
+                          <Plus size={16} />
                         </span>
                       </button>
                     ))
-                ) : (
-                  <Empty
-                    title="Your catalog is empty"
-                    detail="Add products and receive stock through Purchases to start billing."
-                  />
-                )}
-              </div>
-              <div className="pos-catalog-footer">
-                <Barcode size={16} />
-                USB scanner ready · Scan a barcode and press Enter
-              </div>
-            </section>
-            <section className="card cart">
-              <div className="card-heading">
-                <div>
-                  <h3>
-                    Current bill{" "}
-                    <Badge tone="maroon">{cart.items.length} items</Badge>
-                  </h3>
-                  <p>
-                    {cart.held_id ? "Resumed bill" : "New sale"} ·{" "}
-                    {new Date().toLocaleDateString("en-PK")}
-                  </p>
+                  ) : (
+                    <Empty
+                      title={
+                        products.length
+                          ? "No matching products"
+                          : "Your catalog is empty"
+                      }
+                      detail={
+                        products.length
+                          ? "Try another name or barcode, or choose All products."
+                          : "Add products and receive stock in Inventory & Expiry to start billing."
+                      }
+                    />
+                  )}
                 </div>
-                {cart.items.length > 0 && (
-                  <button
-                    className="icon-btn"
-                    title="Clear current bill"
-                    onClick={() => setCancel(true)}
-                  >
-                    <RotateCcw size={18} />
-                  </button>
-                )}
-              </div>
-              <div className="customer-select">
-                <UsersIcon />
-                <select
-                  aria-label="Select customer"
-                  value={cart.customer_id || ""}
-                  onChange={(e) =>
-                    cart.set({
-                      customer_id: e.target.value
-                        ? Number(e.target.value)
-                        : null,
-                    })
-                  }
+                <div className="pos-catalog-footer">
+                  <Keyboard size={16} />
+                  <span>
+                    Scanner setup: keyboard mode with an Enter suffix.
+                  </span>
+                </div>
+              </section>
+              <section className="card cart" aria-label="Current bill">
+                <header className="pos-bill-heading">
+                  <span className="pos-receipt-icon">
+                    <ReceiptText size={22} />
+                  </span>
+                  <div>
+                    <h2>
+                      Current bill{" "}
+                      <Badge tone="maroon">
+                        {cart.items.length}{" "}
+                        {cart.items.length === 1 ? "product" : "products"}
+                      </Badge>
+                    </h2>
+                    {cart.held_id && <p>Resumed bill</p>}
+                  </div>
+                  {cart.items.length > 0 && (
+                    <button
+                      className="icon-btn"
+                      title="Clear current bill"
+                      onClick={() => setCancel(true)}
+                    >
+                      <RotateCcw size={18} />
+                    </button>
+                  )}
+                </header>
+                <div className="pos-bill-tools">
+                  <label className="customer-select">
+                    <Users size={17} />
+                    <select
+                      aria-label="Select customer"
+                      value={cart.customer_id || ""}
+                      onChange={(e) =>
+                        cart.set({
+                          customer_id: e.target.value
+                            ? Number(e.target.value)
+                            : null,
+                        })
+                      }
+                    >
+                      <option value="">Walk-in customer</option>
+                      {data.customers.map((c: Row) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {(canPrice || canDiscount) && (
+                    <button
+                      className={`pos-price-toggle ${editPrices ? "selected" : ""}`}
+                      aria-pressed={editPrices}
+                      onClick={() => setEditPrices(!editPrices)}
+                    >
+                      {editPrices ? "Hide adjustments" : "Price / discount"}
+                    </button>
+                  )}
+                </div>
+                <div className="pos-bill-columns" aria-hidden="true">
+                  <span>Product / rate</span>
+                  <span>Quantity</span>
+                  <span>Amount</span>
+                  <span />
+                </div>
+                <div
+                  className="cart-lines"
+                  ref={billLines}
+                  aria-label="Bill items"
+                  aria-live="polite"
                 >
-                  <option value="">Walk-in customer</option>
-                  {data.customers.map((c: Row) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="cart-lines">
-                {cart.items.length ? (
-                  cart.items.map((line) => {
-                    const product = products.find(
-                      (p: Row) => p.id === line.product_id,
-                    );
-                    return (
-                      <div className="cart-line" key={line.product_id}>
-                        <div className="cart-line-name">
-                          <div>
-                            <b>
-                              {product?.name ||
-                                `Unavailable product #${line.product_id}`}
-                            </b>
-                            <small>
-                              {money(line.unit_price)} / {product?.unit}
-                            </small>
-                          </div>
-                          <strong>
-                            {money(
-                              Math.round(
-                                (line.unit_price * line.quantity) / 1000,
-                              ) - line.discount,
-                            )}
-                          </strong>
-                          <button
-                            className="icon-btn"
-                            aria-label={`Remove ${product?.name}`}
-                            onClick={() =>
-                              cart.set({
-                                items: cart.items.filter(
-                                  (i) => i.product_id !== line.product_id,
-                                ),
-                              })
-                            }
-                          >
-                            <X size={16} />
-                          </button>
-                        </div>
-                        <div className="cart-line-controls">
-                          <div className="quantity-stepper">
+                  {cart.items.length ? (
+                    cart.items.map((line) => {
+                      const product = products.find(
+                        (p: Row) => p.id === line.product_id,
+                      );
+                      return (
+                        <div
+                          className={`cart-line ${lastScan?.id === line.product_id ? "last-scanned" : ""}`}
+                          ref={
+                            lastScan?.id === line.product_id
+                              ? scannedLine
+                              : null
+                          }
+                          key={line.product_id}
+                        >
+                          <div className="pos-bill-row">
+                            <div className="pos-line-product">
+                              <b>
+                                {product?.name ||
+                                  `Unavailable product #${line.product_id}`}
+                              </b>
+                              <small>
+                                {money(line.unit_price)} / {product?.unit}
+                                {line.discount > 0
+                                  ? ` · Discount ${money(line.discount)}`
+                                  : ""}
+                              </small>
+                            </div>
+                            <div className="quantity-stepper">
+                              <button
+                                aria-label={`Decrease ${product?.name}`}
+                                onClick={() =>
+                                  change(line.product_id, {
+                                    quantity: Math.max(1, line.quantity - 1000),
+                                  })
+                                }
+                              >
+                                <Minus size={14} />
+                              </button>
+                              <input
+                                aria-label={`Quantity for ${product?.name}`}
+                                type="number"
+                                min="0.001"
+                                step="0.001"
+                                value={line.quantity / 1000}
+                                onChange={(e) =>
+                                  change(line.product_id, {
+                                    quantity: Math.max(
+                                      1,
+                                      Math.round(Number(e.target.value) * 1000),
+                                    ),
+                                  })
+                                }
+                              />
+                              <button
+                                aria-label={`Increase ${product?.name}`}
+                                onClick={() =>
+                                  change(line.product_id, {
+                                    quantity: line.quantity + 1000,
+                                  })
+                                }
+                              >
+                                <Plus size={14} />
+                              </button>
+                            </div>
+                            <strong className="pos-line-amount">
+                              {money(
+                                Math.round(
+                                  (line.unit_price * line.quantity) / 1000,
+                                ) - line.discount,
+                              )}
+                            </strong>
                             <button
-                              aria-label={`Decrease ${product?.name}`}
+                              className="icon-btn"
+                              aria-label={`Remove ${product?.name}`}
                               onClick={() =>
-                                change(line.product_id, {
-                                  quantity: Math.max(1, line.quantity - 1000),
-                                })
-                              }
-                            >
-                              <Minus size={13} />
-                            </button>
-                            <input
-                              aria-label={`Quantity for ${product?.name}`}
-                              type="number"
-                              min="0.001"
-                              step="0.001"
-                              value={line.quantity / 1000}
-                              onChange={(e) =>
-                                change(line.product_id, {
-                                  quantity: Math.max(
-                                    1,
-                                    Math.round(Number(e.target.value) * 1000),
+                                cart.set({
+                                  items: cart.items.filter(
+                                    (i) => i.product_id !== line.product_id,
                                   ),
                                 })
                               }
-                            />
-                            <button
-                              aria-label={`Increase ${product?.name}`}
-                              onClick={() =>
-                                change(line.product_id, {
-                                  quantity: line.quantity + 1000,
-                                })
-                              }
                             >
-                              <Plus size={13} />
+                              <X size={16} />
                             </button>
                           </div>
-                          {canPrice && (
-                            <label>
-                              Price
-                              <input
-                                aria-label={`Price for ${product?.name}`}
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                value={line.unit_price / 100}
-                                onChange={(e) =>
-                                  change(line.product_id, {
-                                    unit_price: Math.round(
-                                      Number(e.target.value) * 100,
-                                    ),
-                                  })
-                                }
-                              />
-                            </label>
-                          )}
-                          {canDiscount && (
-                            <label>
-                              Discount
-                              <input
-                                aria-label={`Discount for ${product?.name}`}
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                value={line.discount / 100}
-                                onChange={(e) =>
-                                  change(line.product_id, {
-                                    discount: Math.round(
-                                      Number(e.target.value) * 100,
-                                    ),
-                                  })
-                                }
-                              />
-                            </label>
+                          {editPrices && (
+                            <div className="cart-line-controls">
+                              {canPrice && (
+                                <label>
+                                  Unit price (PKR)
+                                  <input
+                                    aria-label={`Price for ${product?.name}`}
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    value={line.unit_price / 100}
+                                    onChange={(e) =>
+                                      change(line.product_id, {
+                                        unit_price: Math.round(
+                                          Number(e.target.value) * 100,
+                                        ),
+                                      })
+                                    }
+                                  />
+                                </label>
+                              )}
+                              {canDiscount && (
+                                <label>
+                                  Line discount (PKR)
+                                  <input
+                                    aria-label={`Discount for ${product?.name}`}
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    value={line.discount / 100}
+                                    onChange={(e) =>
+                                      change(line.product_id, {
+                                        discount: Math.round(
+                                          Number(e.target.value) * 100,
+                                        ),
+                                      })
+                                    }
+                                  />
+                                </label>
+                              )}
+                            </div>
                           )}
                         </div>
-                      </div>
-                    );
-                  })
-                ) : (
-                  <Empty
-                    title="Ready for your next customer"
-                    detail="Scan a barcode or choose a product to start a bill."
-                  />
-                )}
-              </div>
-              <div className="cart-totals">
-                <div>
-                  <span>Subtotal</span>
-                  <b>{money(subtotal)}</b>
+                      );
+                    })
+                  ) : (
+                    <Empty
+                      title="Ready for your next customer"
+                      detail="Scan the first product. Your bill appears here automatically."
+                    />
+                  )}
                 </div>
-                <div>
-                  <span>Invoice discount</span>
-                  {canDiscount ? (
-                    <span className="inline-money">
-                      PKR
+                <div className="cart-totals">
+                  {(editPrices || cart.discount > 0) && (
+                    <div className="pos-summary-row">
+                      <span>Items subtotal</span>
+                      <b>{money(subtotal)}</b>
+                      <label>
+                        Bill discount (PKR)
+                        {canDiscount ? (
+                          <input
+                            aria-label="Invoice discount"
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={cart.discount / 100}
+                            onChange={(e) =>
+                              cart.set({
+                                discount: Math.round(
+                                  Number(e.target.value) * 100,
+                                ),
+                              })
+                            }
+                          />
+                        ) : (
+                          <b>{money(cart.discount)}</b>
+                        )}
+                      </label>
+                    </div>
+                  )}
+                  <div className="grand-total">
+                    <span>Total to pay</span>
+                    <strong>{money(total)}</strong>
+                  </div>
+                  <div className="pos-payment-grid">
+                    <div className="pos-payment-method">
+                      <label>Payment method</label>
+                      <div className="payment-options">
+                        {data.settings.payment_methods.map((m: string) => (
+                          <button
+                            key={m}
+                            aria-pressed={method === m}
+                            className={method === m ? "selected" : ""}
+                            onClick={() => setMethod(m)}
+                          >
+                            {m === "Cash" ? (
+                              <Banknote size={17} />
+                            ) : (
+                              <CreditCard size={17} />
+                            )}
+                            {m}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <label className="received-field">
+                      <span>Amount received (PKR)</span>
                       <input
-                        aria-label="Invoice discount"
+                        ref={paymentInput}
+                        aria-label="Amount received"
                         type="number"
                         min="0"
                         step="0.01"
-                        value={cart.discount / 100}
-                        onChange={(e) =>
-                          cart.set({
-                            discount: Math.round(Number(e.target.value) * 100),
-                          })
-                        }
+                        placeholder="0.00"
+                        value={received}
+                        onChange={(e) => setReceived(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            void checkout();
+                          }
+                        }}
                       />
-                    </span>
-                  ) : (
-                    <b>{money(cart.discount)}</b>
-                  )}
-                </div>
-                <div className="grand-total">
-                  <b>Total amount</b>
-                  <strong>{money(total)}</strong>
-                </div>
-                <div className="payment-options">
-                  {data.settings.payment_methods.map((m: string) => (
-                    <button
-                      key={m}
-                      className={method === m ? "selected" : ""}
-                      onClick={() => setMethod(m)}
+                    </label>
+                  </div>
+                  <div className="pos-tender-row">
+                    <div className="pos-quick-cash">
+                      <button
+                        disabled={!cart.items.length}
+                        onClick={() => setReceived((total / 100).toFixed(2))}
+                      >
+                        Exact amount
+                      </button>
+                      {method === "Cash" &&
+                        [500, 1000, 5000]
+                          .filter((amount) => amount * 100 > total)
+                          .map((amount) => (
+                            <button
+                              key={amount}
+                              disabled={!cart.items.length}
+                              onClick={() => setReceived(String(amount))}
+                            >
+                              {amount.toLocaleString("en-PK")}
+                            </button>
+                          ))}
+                    </div>
+                    <div
+                      className={`pos-payment-balance ${paid >= total ? "change-due" : "credit-due"}`}
                     >
-                      {m === "Cash" ? (
-                        <Banknote size={17} />
-                      ) : (
-                        <CreditCard size={17} />
-                      )}{" "}
-                      {m}
+                      <span>
+                        {paid >= total
+                          ? "Change to return"
+                          : "Remaining / credit"}
+                      </span>
+                      <strong>{money(Math.abs(paid - total))}</strong>
+                    </div>
+                  </div>
+                  {paymentError && (
+                    <p className="pos-payment-hint">{paymentError}</p>
+                  )}
+                  <button
+                    disabled={busy || !cart.items.length}
+                    className="btn primary checkout"
+                    onClick={checkout}
+                  >
+                    <CheckCircle2 size={20} />
+                    {busy ? "Processing sale…" : "Complete sale"}
+                    <kbd>F8</kbd>
+                  </button>
+                  <div className="cart-bottom-actions">
+                    <button
+                      className="text-btn"
+                      disabled={!cart.items.length}
+                      onClick={() => setHold(true)}
+                    >
+                      <Pause size={15} />
+                      Hold bill
                     </button>
-                  ))}
+                    <span>
+                      Scan <kbd>F2</kbd> · Payment <kbd>F4</kbd>
+                    </span>
+                    <button
+                      className="text-btn"
+                      disabled={!cart.items.length}
+                      onClick={() => setCancel(true)}
+                    >
+                      <Trash2 size={15} />
+                      Cancel bill
+                    </button>
+                  </div>
                 </div>
-                <label className="received-field">
-                  <span>Amount received (PKR)</span>
-                  <input
-                    aria-label="Amount received"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    placeholder={(total / 100).toFixed(2)}
-                    value={received}
-                    onChange={(e) => setReceived(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") void checkout();
-                    }}
-                  />
-                </label>
-                <div className={paid >= total ? "change-due" : "muted"}>
-                  <span>
-                    {paid >= total ? "Change to return" : "Balance / credit"}
-                  </span>
-                  <strong>{money(Math.abs(paid - total))}</strong>
-                </div>
-                <button
-                  disabled={busy || !cart.items.length}
-                  className="btn primary checkout"
-                  onClick={checkout}
-                >
-                  <CheckCircle2 size={20} />
-                  {busy ? "Processing sale…" : "Complete sale"}
-                  <span>{money(total)}</span>
-                </button>
-                <div className="cart-bottom-actions">
-                  <button
-                    className="text-btn"
-                    disabled={!cart.items.length}
-                    onClick={() => setHold(true)}
-                  >
-                    <Pause size={15} />
-                    Hold bill
-                  </button>
-                  <button
-                    className="text-btn"
-                    disabled={!cart.items.length}
-                    onClick={() => setCancel(true)}
-                  >
-                    <Trash2 size={15} />
-                    Cancel bill
-                  </button>
-                </div>
-              </div>
-            </section>
-          </div>
-        )}
-      </State>
+              </section>
+            </fieldset>
+          )}
+        </State>
+      </div>
+
       {cancel && (
         <Confirm
           title="Cancel current bill?"
@@ -719,7 +1000,4 @@ export default function POS() {
       )}
     </>
   );
-}
-function UsersIcon() {
-  return <ShoppingCart size={18} />;
 }

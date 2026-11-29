@@ -30,10 +30,11 @@ Dependency installation and building an installer may download development tools
 2. Add or review categories, then add products with their selling units, prices, barcodes, minimum stock, and expiry-tracking preference.
 3. Add suppliers and enter opening supplier balances, if any. Add customers with opening credit balances as needed.
 4. Open the cash register in **Expenses & Cash**, entering the actual cash float in the drawer.
-5. Record stock through **Purchases**. Each received line creates a batch and movement record. Enter batch numbers and expiry dates for perishable products. Use a purchase with the actual opening-stock costs to enter opening inventory.
+5. Record stock through **Inventory & Expiry → Receive stock**. Each received line creates a batch and movement record. Enter batch numbers and expiry dates for perishable products. Use a purchase with the actual opening-stock costs to enter opening inventory.
 6. Open **POS / New Sale**. A USB keyboard-wedge scanner should enter the barcode followed by Enter. Repeated scans increase quantity. Products can also be found by name and clicked. Decimal quantity entry supports weighed products.
 7. Enter the amount received, select the payment method and customer, and complete the sale. Print or save the receipt. Credit requires a registered customer and appropriate permission.
-8. Record customer collections, supplier payments, expenses, and cash withdrawals as they occur. At closing, count the drawer and close the register; any difference is retained.
+8. Open **Udhar / Loans** to record money lent or borrowed, due dates, and partial or full repayments. Cash entries update the open register. Store invoice credit remains in Customers and Suppliers.
+9. Record customer collections, supplier payments, expenses, and cash withdrawals as they occur. At closing, count the drawer and close the register; any difference is retained.
 
 See [the user guide](docs/USER-GUIDE.md) and [architecture notes](docs/ARCHITECTURE.md) for details.
 
@@ -57,7 +58,7 @@ Restore validates the selected file, makes a recovery snapshot, checkpoints and 
 
 ## Delivery checks
 
-The current build passed 35 Vitest unit/integration tests, two Playwright Electron scenarios, the TypeScript/production build, and packaged-runtime checks. End-to-end coverage includes first setup, barcode scanning, fractional purchases, billing, returns, held bills, cashier permissions, restart persistence, offline restrictions, 58/80 mm receipt PDFs, CSV round trips, statements, and backup restoration. The dependency audit reported zero known vulnerabilities at build time. Print tests stub the Windows spooler; physical printing is not represented as tested.
+The current build passed 45 Vitest unit/integration tests, four Playwright Electron scenarios, the TypeScript/production build, and packaged-runtime checks. End-to-end coverage includes first setup, barcode scanning, fractional purchases, billing, returns, held bills, cashier permissions, restart persistence, offline restrictions, 58/80 mm receipt PDFs, CSV round trips, statements, and backup restoration. The dependency audit reported zero known vulnerabilities at build time. Print tests stub the Windows spooler; physical printing is not represented as tested.
 
 Automated tests cover the business rules and a real Electron workflow. Physical 58/80 mm printer margins, A4 printing, the store's scanner suffix, USB-drive identification, and installer behavior on a clean Windows machine must be confirmed on the actual target hardware before commercial rollout. Windows code signing requires the store's signing certificate; an unsigned installer may show a Windows trust prompt.
 

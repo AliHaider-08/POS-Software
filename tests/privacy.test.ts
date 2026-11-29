@@ -151,7 +151,9 @@ describe("financial privacy", () => {
     const product = s.dispatch("product.save", {
       name: "Rice",
       barcode: "PRIVATE-002",
-      category_id: 1,
+      category_id: s.one(
+        "SELECT id FROM categories WHERE name='Dairy Products'",
+      ).id,
       unit_id: 4,
       purchase_price: 10000,
       selling_price: 20000,

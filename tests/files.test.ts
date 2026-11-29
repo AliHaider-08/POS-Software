@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { openDatabase } from "../electron/database";
@@ -31,6 +32,143 @@ afterEach(() => {
   s?.db.close();
 });
 describe("phases 18–20: backups, restart, exports and receipts", () => {
+  it.each([false, true])(
+    "updates legacy categories and preserves products when Drinks already exists: %s",
+    (hasDrinks) => {
+      if (!hasDrinks) s.run("DELETE FROM categories WHERE name='Drinks'");
+      else s.run("UPDATE categories SET active=0 WHERE name='Drinks'");
+      s.run(
+        "INSERT INTO categories(name) VALUES('Grocery Items'),('Beverages')",
+      );
+      const grocery = s.one(
+        "SELECT id FROM categories WHERE name='Grocery Items'",
+      ).id;
+      const beverage = s.one(
+        "SELECT id FROM categories WHERE name='Beverages'",
+      ).id;
+      const addProduct = (name: string, category_id: number) =>
+        s.dispatch("product.save", {
+          name,
+          category_id,
+          unit_id: 1,
+          purchase_price: 10000,
+          selling_price: 15000,
+          min_stock: 0,
+          expiry_tracking: false,
+        });
+      const rice = addProduct("Rice", grocery);
+      const juice = addProduct("Juice", beverage);
+      const drinksBefore = s.one(
+        "SELECT id FROM categories WHERE name='Drinks'",
+      )?.id;
+      s.run("DELETE FROM schema_migrations WHERE version=6");
+      s.db.close();
+      s = new StoreService(openDatabase(filename));
+      s.dispatch("login", { username: "owner", password: "owner-password" });
+      const categories = s.dispatch("catalog").categories;
+      expect(
+        categories.some((c: { name: string }) =>
+          ["Grocery Items", "Beverages"].includes(c.name),
+        ),
+      ).toBe(false);
+      expect(
+        categories.filter((c: { name: string }) => c.name === "Drinks"),
+      ).toHaveLength(1);
+      expect(
+        s.one("SELECT active FROM categories WHERE name='Drinks'").active,
+      ).toBe(1);
+      const products = s.dispatch("catalog").products;
+      expect(products.find((p: { id: number }) => p.id === rice)).toMatchObject(
+        {
+          name: "Rice",
+          category: "Other Products",
+          purchase_price: 10000,
+          selling_price: 15000,
+        },
+      );
+      expect(
+        products.find((p: { id: number }) => p.id === juice),
+      ).toMatchObject({
+        name: "Juice",
+        category: "Drinks",
+        purchase_price: 10000,
+        selling_price: 15000,
+      });
+      if (hasDrinks)
+        expect(s.one("SELECT id FROM categories WHERE name='Drinks'").id).toBe(
+          drinksBefore,
+        );
+      expect(s.db.pragma("foreign_key_check")).toEqual([]);
+      s.db.close();
+      s = new StoreService(openDatabase(filename));
+      expect(
+        s.one("SELECT COUNT(*) AS n FROM categories WHERE name='Drinks'").n,
+      ).toBe(1);
+    },
+  );
+  it("accepts version-4 backups and migrates them without losing existing balances", async () => {
+    s.dispatch("customer.save", {
+      name: "Previous customer",
+      opening_balance: 5000,
+    });
+    s.db.exec(
+      "DROP TABLE loan_repayments; DROP TABLE loans; DELETE FROM schema_migrations WHERE version>=5;",
+    );
+    const backup = await createBackup(
+      s,
+      filename,
+      join(root, "old-backup"),
+      false,
+    );
+    expect(validateBackup(backup)).toBe(true);
+    await restoreBackup(s, filename, backup);
+    s.dispatch("login", { username: "owner", password: "owner-password" });
+    expect(s.dispatch("customers")[0].balance).toBe(5000);
+    expect(s.dispatch("loans")).toEqual([]);
+    expect(
+      s.one("SELECT MAX(version) AS version FROM schema_migrations").version,
+    ).toBe(6);
+  });
+  it("preserves loans and repayment history through restart and backup restore", async () => {
+    const id = s.dispatch("loan.create", {
+      direction: "given",
+      name: "Loan contact",
+      amount: 100000,
+      date: "2024-01-01",
+      payment_method: "Bank Transfer",
+      request_id: randomUUID(),
+    });
+    s.dispatch("loan.repay", {
+      loan_id: id,
+      amount: 25000,
+      date: "2024-01-02",
+      payment_method: "Bank Transfer",
+      request_id: randomUUID(),
+    });
+    s.db.close();
+    s = new StoreService(openDatabase(filename));
+    s.dispatch("login", { username: "owner", password: "owner-password" });
+    expect(s.dispatch("loan.detail", id).balance).toBe(75000);
+    const backup = await createBackup(
+      s,
+      filename,
+      join(root, "loan-backup"),
+      false,
+    );
+    s.dispatch("loan.repay", {
+      loan_id: id,
+      amount: 75000,
+      date: "2024-01-03",
+      payment_method: "Bank Transfer",
+      request_id: randomUUID(),
+    });
+    expect(s.dispatch("loan.detail", id).balance).toBe(0);
+    await restoreBackup(s, filename, backup);
+    s.dispatch("login", { username: "owner", password: "owner-password" });
+    const detail = s.dispatch("loan.detail", id);
+    expect(detail.balance).toBe(75000);
+    expect(detail.repayments).toHaveLength(1);
+  });
   it("upgrades an existing version-3 store without changing accounts or balances", () => {
     s.dispatch("customer.save", {
       name: "Existing customer",
@@ -41,7 +179,7 @@ describe("phases 18–20: backups, restart, exports and receipts", () => {
       opening_balance: 67800,
     });
     s.db.exec(
-      "DROP INDEX idx_sales_customer; DROP INDEX idx_purchases_supplier; DROP INDEX idx_returns_date; DROP INDEX idx_expenses_date; DELETE FROM schema_migrations WHERE version=4;",
+      "DROP TABLE loan_repayments; DROP TABLE loans; DROP INDEX idx_sales_customer; DROP INDEX idx_purchases_supplier; DROP INDEX idx_returns_date; DROP INDEX idx_expenses_date; DELETE FROM schema_migrations WHERE version>=4;",
     );
     s.db.close();
     s = new StoreService(openDatabase(filename));
@@ -51,7 +189,7 @@ describe("phases 18–20: backups, restart, exports and receipts", () => {
     expect(s.dispatch("finance.status")).toEqual({ configured: false });
     expect(
       s.one("SELECT MAX(version) AS version FROM schema_migrations").version,
-    ).toBe(4);
+    ).toBe(6);
     expect(s.db.pragma("integrity_check", { simple: true })).toBe("ok");
   });
   it("backs up live WAL records using SQLite backup and validates the snapshot", async () => {
@@ -99,7 +237,7 @@ describe("phases 18–20: backups, restart, exports and receipts", () => {
     expect(s.user).toBeNull();
     s.dispatch("login", { username: "owner", password: "owner-password" });
     expect(s.dispatch("suppliers")[0].balance).toBe(12345);
-    expect(s.one("SELECT COUNT(*) AS n FROM schema_migrations").n).toBe(4);
+    expect(s.one("SELECT COUNT(*) AS n FROM schema_migrations").n).toBe(6);
     expect(s.dispatch("finance.status")).toEqual({ configured: true });
     expect(() =>
       s.dispatch("finance.summary", {
