@@ -52,7 +52,7 @@ export function openDatabase(filename: string): DB {
   const current = db
     .prepare("SELECT MAX(version) AS version FROM schema_migrations")
     .get() as { version: number | null };
-  if ((current.version || 0) > 6) {
+  if ((current.version || 0) > 7) {
     db.close();
     throw new Error("Database belongs to a newer application version.");
   }
@@ -204,6 +204,37 @@ export function openDatabase(filename: string): DB {
         }
       }
       db.prepare("INSERT INTO schema_migrations(version) VALUES(6)").run();
+    })();
+  if ((current.version || 0) < 7)
+    db.transaction(() => {
+      db.exec(`ALTER TABLE customers ADD COLUMN monthly_income INTEGER NOT NULL DEFAULT 0 CHECK(monthly_income>=0);
+      ALTER TABLE customers ADD COLUMN opening_balance_date TEXT NOT NULL DEFAULT '';
+      UPDATE customers SET opening_balance_date=COALESCE(
+        (SELECT MIN(day) FROM (SELECT date(created_at) AS day FROM sales WHERE customer_id=customers.id
+          UNION ALL SELECT date(created_at) AS day FROM payments WHERE customer_id=customers.id)),date('now','localtime'));
+      ALTER TABLE payments ADD COLUMN date TEXT NOT NULL DEFAULT '';
+      UPDATE payments SET date=substr(created_at,1,10);
+      ALTER TABLE payments ADD COLUMN request_id TEXT;
+      CREATE UNIQUE INDEX idx_payment_request ON payments(request_id);
+      ALTER TABLE loans ADD COLUMN customer_id INTEGER REFERENCES customers(id);
+      CREATE INDEX idx_loan_customer ON loans(customer_id,date);
+      CREATE TABLE customer_credit_entries(
+        id INTEGER PRIMARY KEY,customer_id INTEGER NOT NULL REFERENCES customers(id),
+        amount INTEGER NOT NULL CHECK(amount>0),date TEXT NOT NULL,description TEXT NOT NULL,
+        request_id TEXT NOT NULL UNIQUE,user_id INTEGER NOT NULL REFERENCES users(id),
+        created_at TEXT NOT NULL DEFAULT(datetime('now','localtime'))
+      );
+      CREATE TABLE khata_collections(
+        id INTEGER PRIMARY KEY,customer_id INTEGER NOT NULL REFERENCES customers(id),
+        amount INTEGER NOT NULL CHECK(amount>0),date TEXT NOT NULL,payment_method TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',request_id TEXT NOT NULL UNIQUE,user_id INTEGER NOT NULL REFERENCES users(id),
+        created_at TEXT NOT NULL DEFAULT(datetime('now','localtime'))
+      );
+      ALTER TABLE payments ADD COLUMN khata_collection_id INTEGER REFERENCES khata_collections(id);
+      ALTER TABLE loan_repayments ADD COLUMN khata_collection_id INTEGER REFERENCES khata_collections(id);
+      CREATE INDEX idx_customer_credit_date ON customer_credit_entries(customer_id,date);
+      CREATE INDEX idx_khata_collection_date ON khata_collections(customer_id,date);`);
+      db.prepare("INSERT INTO schema_migrations(version) VALUES(7)").run();
     })();
   db.pragma("trusted_schema = OFF");
   return db;

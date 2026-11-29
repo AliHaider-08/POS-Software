@@ -3,6 +3,14 @@ import { z } from "zod";
 import * as V from "../shared/validation";
 import type { Row, User } from "../shared/types";
 import type { DB } from "./database";
+import {
+  khataSummary,
+  khataDetail,
+  recordKhataEntry,
+  collectKhata,
+  linkLoan,
+  tradeAvailableOn,
+} from "./khata";
 
 const today = () => {
   const d = new Date();
@@ -906,6 +914,9 @@ export class StoreService {
   saveParty(kind: "customers" | "suppliers", payload: unknown) {
     this.requireAdmin();
     const p = V.party.parse(payload);
+    const creating = !p.id;
+    if (p.opening_balance_date && p.opening_balance_date > today())
+      throw new Error("Opening balance date cannot be in the future.");
     return this.db.transaction(() => {
       if (p.id) {
         if (
@@ -929,6 +940,20 @@ export class StoreService {
             p.opening_balance,
           ).lastInsertRowid,
         );
+      if (kind === "customers") {
+        if (p.monthly_income !== undefined)
+          this.run(
+            "UPDATE customers SET monthly_income=? WHERE id=?",
+            p.monthly_income,
+            p.id,
+          );
+        if (creating)
+          this.run(
+            "UPDATE customers SET opening_balance_date=? WHERE id=?",
+            p.opening_balance_date || today(),
+            p.id,
+          );
+      }
       this.audit(`${kind}_saved`, { id: p.id });
       return p.id;
     })();
@@ -937,24 +962,46 @@ export class StoreService {
     this.requireAdmin();
     const p = V.payment.parse(payload);
     const table = p.kind === "customer" ? "customers" : "suppliers";
-    this.method(p.payment_method);
     return this.db.transaction(() => {
+      if (p.request_id) {
+        const existing = this.one(
+          "SELECT id FROM payments WHERE request_id=?",
+          p.request_id,
+        );
+        if (existing) return existing.id;
+      }
+      this.method(p.payment_method);
+      const date = p.date || today();
+      if (date > today())
+        throw new Error("Payment date cannot be in the future.");
       const party = this.one(`SELECT * FROM ${table} WHERE id=?`, p.party_id);
       if (!party || p.amount > party.balance)
         throw new Error("Payment exceeds outstanding balance.");
+      if (
+        p.kind === "customer" &&
+        p.date &&
+        p.amount > tradeAvailableOn(this, p.party_id, date)
+      )
+        throw new Error(
+          "Payment exceeds the outstanding balance available on this date.",
+        );
       this.run(
         `UPDATE ${table} SET balance=balance-? WHERE id=?`,
         p.amount,
         p.party_id,
       );
-      this.run(
-        `INSERT INTO payments(kind,${p.kind}_id,amount,payment_method,note,user_id) VALUES(?,?,?,?,?,?)`,
-        p.kind,
-        p.party_id,
-        p.amount,
-        p.payment_method,
-        p.note,
-        this.user!.id,
+      const paymentId = Number(
+        this.run(
+          `INSERT INTO payments(kind,${p.kind}_id,amount,payment_method,note,user_id,date,request_id) VALUES(?,?,?,?,?,?,?,?)`,
+          p.kind,
+          p.party_id,
+          p.amount,
+          p.payment_method,
+          p.note,
+          this.user!.id,
+          date,
+          p.request_id || null,
+        ).lastInsertRowid,
       );
       this.cash(
         p.kind === "customer" ? p.amount : -p.amount,
@@ -963,6 +1010,7 @@ export class StoreService {
         p.payment_method,
       );
       this.audit("payment_recorded", p);
+      return paymentId;
     })();
   }
   loans() {
@@ -984,11 +1032,22 @@ export class StoreService {
       this.method(p.payment_method);
       if (p.date > today())
         throw new Error("Loan date cannot be in the future.");
+      if (p.customer_id) {
+        if (p.direction !== "given")
+          throw new Error("Only money lent can be linked to a customer khata.");
+        const customer = this.one(
+          "SELECT name,phone FROM customers WHERE id=?",
+          p.customer_id,
+        );
+        if (!customer) throw new Error("Customer not found.");
+        p.name = customer.name;
+        p.phone = customer.phone;
+      }
       if (p.due_date && p.due_date < p.date)
         throw new Error("Due date cannot precede the loan date.");
       const id = Number(
         this.run(
-          "INSERT INTO loans(direction,name,phone,amount,date,due_date,payment_method,note,user_id,request_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
+          "INSERT INTO loans(direction,name,phone,amount,date,due_date,payment_method,note,user_id,request_id,customer_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
           p.direction,
           p.name,
           p.phone,
@@ -999,6 +1058,7 @@ export class StoreService {
           p.note,
           this.user!.id,
           p.request_id,
+          p.customer_id,
         ).lastInsertRowid,
       );
       this.cash(
@@ -1460,6 +1520,16 @@ export class StoreService {
       }
       case "loans":
         return this.loans();
+      case "khata.summary":
+        return khataSummary(this, payload);
+      case "khata.detail":
+        return khataDetail(this, payload);
+      case "khata.entry":
+        return recordKhataEntry(this, payload);
+      case "khata.collect":
+        return collectKhata(this, payload);
+      case "loan.link":
+        return linkLoan(this, payload);
       case "loan.create":
         return this.createLoan(payload);
       case "loan.repay":
@@ -1491,6 +1561,13 @@ export class StoreService {
           .object({ kind: z.enum(["customer", "supplier"]), id: V.id })
           .parse(payload);
         return {
+          manual_entries:
+            p.kind === "customer"
+              ? this.all(
+                  "SELECT * FROM customer_credit_entries WHERE customer_id=? ORDER BY date,id",
+                  p.id,
+                )
+              : [],
           party: this.one(
             `SELECT * FROM ${p.kind === "customer" ? "customers" : "suppliers"} WHERE id=?`,
             p.id,

@@ -7,6 +7,7 @@
 - `electron/preload.ts`: one narrow request interface with a finite operation allowlist. No raw IPC, SQL, filesystem, shell, or process APIs are exposed.
 - `electron/main.ts`: application lifecycle, trusted-frame IPC validation, serialized operations, file/printer dialogs, safe protocol serving, scheduled backups, exports, printing.
 - `electron/service.ts`: authenticated domain operations, administrator checks, business transactions, audit logs, reporting.
+- `electron/khata.ts`: dated customer accounts, monthly/daily aggregation, loan linking, and atomic debt collections.
 - `electron/database.ts`: schema, indexes, defaults, and ordered transactional migrations.
 - `electron/files.ts`: SQLite backup/restore, physical-disk verification, CSV, PDF, and escaped receipt HTML.
 
@@ -24,6 +25,8 @@ Schema migration 5 adds `loans` and `loan_repayments`. The Udhar page manages st
 
 Schema migration 6 replaces Beverages with Drinks and removes Grocery Items. Existing beverage products move to Drinks; grocery products move to Other Products. Category references and product records are preserved, including when Drinks already exists.
 
+Schema migration 7 adds customer income/budget and opening dates, dated/idempotent payments, optional customer links on money loans, past credit entries, and collection headers. Customer store-credit balances remain separate from cash-loan principal; khata current outstanding combines both. A collection pays store credit first, then oldest linked loans, within one SQLite transaction. Component payments and loan repayments reference the collection, so the merged dated ledger counts the collection once while each loan keeps its repayment history. Failed cash posting rolls back the header and every component. Backdated store-credit collections cannot make a later daily closing balance negative. Month statements derive from immutable records and carry earlier debt forward; current outstanding is separate from historical month closing. POS bills automatically join by customer ID, and invoice details preserve product/quantity snapshots. Existing loans are linked explicitly; names never merge contacts. Older backups migrate forward; opening balances without historical dates use the earliest saved account activity or migration date.
+
 Money is integer paisa (PKR × 100). Quantities are integer thousandths of the configured selling unit. `1000` means one kilogram when the unit is Kilogram, or one piece when the unit is Piece. Display and receipt formatting convert at the edges; SQL stores integers. Price × quantity is rounded once to paisa, with a safe-integer guard.
 
 Products do not contain a writable stock balance. Stock is derived from batch balances. Purchases, sales, returns, and adjustments update batches and append movement records in the same transaction. Quarantined returns are excluded from available stock. Expired stock is excluded from sellable stock even when physically present.
@@ -37,6 +40,8 @@ Customer and supplier balances include opening balances, unpaid invoice amounts,
 Returns are separate invoices. Partial refund rounding is cumulative so a full return refunds exactly the original discounted line total. Returned goods are quarantined by default, with explicit administrator inspection before making them available. The conservative returned-batch expiry is the earliest original allocated expiry, and returned unit cost is derived from the original line cost. This model does not infer that a customer returned a particular physical lot when the original sale spanned multiple lots.
 
 ## History and reporting
+
+The customer khata's daily-purchase form uses the same validated, transactional `sale.complete` operation as POS. Each visit creates its own invoice and keeps product/quantity snapshots, stock allocation, payment, and customer debt changes together. Daily and monthly summaries expose money received at purchase separately from later debt collections, while the running account includes only the unpaid invoice amount to prevent double subtraction. Customer creation opens the account, and saving a daily purchase switches its view to the current month. New company-loan forms always create standalone loans; existing customer-linked loan records remain supported for compatibility. Renderer API errors from a stale desktop backend explain that a complete app restart is needed, and failed khata loads display unavailable metrics instead of false zero balances.
 
 Products and categories can be deactivated/archived. Expenses can be voided with reversal and audit logging. Completed invoices, returns, payments, movements, and login/audit events have no destructive UI operation. Purchase reference prices can change without rewriting old batch costs.
 

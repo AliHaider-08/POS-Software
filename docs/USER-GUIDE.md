@@ -28,13 +28,25 @@ To enter existing stock on first setup, record an opening-stock purchase using a
 
 ## Udhar / Loans
 
-The Udhar page replaces the Purchases navigation entry. Select **New udhar**, choose money lent (to receive) or borrowed (to repay), and enter the person’s name, optional phone, amount, loan date, optional due date, payment method, and notes. Loans are saved locally and included in backups.
+**Customer khata** is the main Udhar register. Add each customer once, including their phone, optional address, monthly income/budget (for example PKR 12,000), and any older opening debt with its date. The income/budget is a current reference amount; it does not count as a payment or change what the customer owes.
 
-Use **Record repayment** for partial or full repayment. Outstanding balances update automatically; overpayment is rejected. History retains every repayment and the person who recorded it. Search by name, phone, or reference, and filter by loan direction or Outstanding, Overdue, and Settled status. A loan is overdue after its due date while a balance remains.
+After adding a khata customer, their account opens automatically. Add the customer only once. On every visit, choose **Add daily purchase**, select the products and quantities, enter **Paid now** (zero for a fully unpaid purchase), and save. The system creates a separate dated bill, updates stock, and adds only the unpaid amount to this same customer's khata. Two visits on the same day remain two separate bills; the daily view totals them together. Visits on different days appear under their own dates. You can also use **Add daily purchase** beside a customer in the register.
 
-Cash lending reduces the open register; borrowing increases it. Repayments reverse that direction. Cash entries require an open register and are posted to the current session, even when the loan or repayment date is earlier. Noncash methods do not change drawer cash. Loan principal and repayments do not count as sales, expenses, or profit. Administrator access is required.
+For scanner checkout, choose **New credit sale** to open POS with the customer already selected. Selecting the same customer in POS directly has the same effect. Fully paid purchases remain visible without increasing debt. The daily Paid column and monthly payment total include payments at purchase and later repayments; the running debt subtracts each payment once. Changing the statement month only filters the account view and never resets the customer or limits their visits. After saving a new daily purchase, the current month opens so the saved bill is visible.
 
-This register tracks standalone money loans. Credit sales, supplier invoices, and their payments remain in Customers and Suppliers; do not enter the same debt in both places. Existing purchase invoices remain available in Reports and supplier statements.
+Choose the statement month to see **Day by day** totals or **All transactions**, including invoice links with the purchased products and quantities. The statement shows purchases, unpaid amounts, linked cash loans, repayments, return credits, opening debt, and month closing debt. **Total outstanding now** includes all dates; it can differ from a past month's closing balance. Debt carries forward between months. Export the selected month as a PDF statement.
+
+Use **Add past udhar** for an earlier purchase recorded outside this system, with its actual date, unpaid amount, and description. This adds customer debt only; it does not receive stock, create sales revenue, or replace a new POS bill. Do not enter the same debt again as an opening balance or a second purchase.
+
+Use **Collect payment** for partial or full repayment with its actual date and payment method. A collection clears outstanding store credit first, then linked money loans from oldest to newest. The khata shows the collection once even when it is split between balances. Overpayment and backdated payments that would make a later day's account negative are rejected. Product returns reduce store credit through the normal return workflow.
+
+The **Money loans** tab is for Saleem Super Store's money lent to companies and other business parties, with due dates, repayment history, and overdue/settled filters. Enter the company/party name when creating a loan. New company loans are separate from customer product accounts. Older loans and any previously linked customer balances are retained; they are not silently reassigned or deleted. Contacts are never merged by name. Borrowed-money history remains in this register.
+
+Cash lending reduces the open register; borrowing increases it. Repayments reverse that direction. Cash entries require an open register and are posted to the current session even when their recorded business date is earlier. Noncash methods do not change drawer cash. Loan principal and repayments do not count as sales, expenses, or profit. Udhar records require administrator access and are saved locally, across restarts and in backups. Supplier credit remains in Suppliers.
+
+Existing data is preserved on upgrade. Older payments retain their recorded dates. Where an old opening balance had no date, it is dated to the earliest saved customer activity, or the upgrade date if there was none; its amount is preserved.
+
+If the screen reports that the running system needs a restart, close Saleem Super Store and launch the updated application again. Refreshing the screen alone cannot load an updated desktop backend. Saved records are retained.
 
 ## Billing
 

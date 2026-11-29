@@ -18,6 +18,149 @@
   --muted: #81777d;
   --green: #39775c;
 }
+.khata-modes {
+  margin-bottom: 22px;
+}
+.khata-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 15px;
+  margin-bottom: 22px;
+}
+.khata-summary .stat-card > span {
+  font-size: 12px;
+  color: #826a77;
+}
+.khata-summary h2 {
+  font-size: 23px;
+}
+.khata-summary .stat-card p {
+  white-space: normal;
+  line-height: 1.6;
+}
+.khata-month {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: #826a77;
+  min-width: 155px;
+}
+.khata-month input {
+  padding: 8px 10px;
+}
+.khata-toolbar {
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 15px;
+}
+.khata-due-filter {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+  padding-bottom: 10px;
+  color: #826a77;
+}
+.khata-due-filter input {
+  width: auto;
+}
+.khata-directory td,
+.khata-directory th {
+  padding-left: 12px;
+  padding-right: 12px;
+}
+.khata-directory .row-actions {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.khata-profile {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 22px;
+}
+.khata-profile > div {
+  flex: 1;
+  min-width: 0;
+}
+.khata-profile h2 {
+  font-size: 24px;
+  margin-top: 6px;
+  color: #5c3547;
+  overflow-wrap: anywhere;
+}
+.khata-profile p {
+  font-size: 13px;
+  color: #826a77;
+  line-height: 1.6;
+  margin-top: 7px;
+}
+.khata-profile .eyebrow {
+  font-size: 10px;
+  color: #9c7c8c;
+}
+.khata-account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 18px 0;
+}
+.khata-daily-date {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 14px;
+  margin-bottom: 18px;
+  border: 1px solid #eadde4;
+  border-radius: 8px;
+  background: #fcf8fa;
+  color: #826a77;
+  font-size: 13px;
+}
+.khata-daily-date b {
+  color: #702638;
+}
+.khata-daily-date small {
+  flex-basis: 100%;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.khata-daily-payment {
+  margin-top: 18px;
+}
+.modal:has(.khata-daily-date) .form-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: #fff;
+  border-top: 1px solid #eadde4;
+}
+.khata-entry-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 380px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.khata-entry-copy small {
+  color: #9c7c8c;
+}
+.khata-entry-copy .text-btn {
+  justify-content: flex-start;
+  padding: 0;
+}
+@media (max-width: 1150px) {
+  .khata-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .khata-profile {
+    flex-wrap: wrap;
+  }
+}
 * {
   box-sizing: border-box;
 }

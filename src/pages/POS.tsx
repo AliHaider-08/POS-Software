@@ -67,6 +67,26 @@ const useCart = create<CartState>((set) => ({
       request_id: crypto.randomUUID(),
     }),
 }));
+export function beginCustomerSale(customerId: number) {
+  const user = useApp.getState().user;
+  const cart = useCart.getState();
+  if (
+    cart.owner_id === user?.id &&
+    cart.items.length &&
+    cart.customer_id !== customerId
+  ) {
+    useApp
+      .getState()
+      .notify(
+        "Finish or hold the current bill before starting a different customer's sale.",
+        true,
+      );
+    return;
+  }
+  if (cart.owner_id !== user?.id) cart.clear();
+  cart.set({ owner_id: user?.id ?? null, customer_id: customerId });
+  useApp.getState().navigate("POS / New Sale");
+}
 export default function POS() {
   const { data, error, loading } = useData("catalog");
   const cart = useCart();

@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import {
   api,
+  day,
   Badge,
   Confirm,
   Field,
@@ -631,7 +632,9 @@ export function Parties({ kind }: { kind: "customer" | "supplier" }) {
                     {r.balance > 0 && (
                       <button
                         className="btn small-btn"
-                        onClick={() => setPayment(r)}
+                        onClick={() =>
+                          setPayment({ ...r, request_id: crypto.randomUUID() })
+                        }
                       >
                         Record payment
                       </button>
@@ -665,6 +668,14 @@ export function Parties({ kind }: { kind: "customer" | "supplier" }) {
                   name: f.get("name"),
                   phone: f.get("phone"),
                   address: f.get("address"),
+                  ...(kind === "customer"
+                    ? {
+                        monthly_income: paisa(f.get("monthly_income")),
+                        opening_balance_date: edit.id
+                          ? undefined
+                          : String(f.get("opening_balance_date") || day()),
+                      }
+                    : {}),
                   opening_balance: edit.id
                     ? edit.opening_balance
                     : paisa(f.get("opening_balance")),
@@ -677,6 +688,17 @@ export function Parties({ kind }: { kind: "customer" | "supplier" }) {
             <div className="modal-body">
               <Field label="Name" name="name" value={edit.name} required />
               <Field label="Phone number" name="phone" value={edit.phone} />
+              {kind === "customer" && (
+                <Field
+                  label="Monthly income / budget (PKR)"
+                  name="monthly_income"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={(edit.monthly_income || 0) / 100}
+                  help="Optional household income or monthly spending budget; this is not a payment."
+                />
+              )}
               <Field
                 label="Address"
                 name="address"
@@ -692,6 +714,15 @@ export function Parties({ kind }: { kind: "customer" | "supplier" }) {
                   min="0"
                   value={0}
                   help="Outstanding amount before using this software."
+                />
+              )}
+              {!edit.id && kind === "customer" && (
+                <Field
+                  label="Opening balance date"
+                  name="opening_balance_date"
+                  type="date"
+                  value={day()}
+                  required
                 />
               )}
             </div>
@@ -716,6 +747,8 @@ export function Parties({ kind }: { kind: "customer" | "supplier" }) {
                   amount: paisa(f.get("amount")),
                   payment_method: f.get("method"),
                   note: f.get("note"),
+                  date: f.get("date"),
+                  request_id: payment.request_id,
                 },
                 "Payment recorded",
               );
@@ -736,6 +769,13 @@ export function Parties({ kind }: { kind: "customer" | "supplier" }) {
                   <option key={m}>{m}</option>
                 ))}
               </Field>
+              <Field
+                label="Payment date"
+                name="date"
+                type="date"
+                value={day()}
+                required
+              />
               <Field label="Note / reference" name="note" />
             </div>
           </Form>
@@ -750,6 +790,23 @@ export function Parties({ kind }: { kind: "customer" | "supplier" }) {
         >
           <div className="modal-body">
             <h3>{kind === "customer" ? "Sales" : "Purchases"}</h3>
+            {ledger.manual_entries?.length > 0 && (
+              <>
+                <h3 className="subheading">Past udhar entries</h3>
+                <Table
+                  rows={ledger.manual_entries}
+                  columns={[
+                    { key: "date", label: "Purchase date" },
+                    { key: "description", label: "Description" },
+                    {
+                      key: "amount",
+                      label: "Udhar added",
+                      render: (r) => money(r.amount),
+                    },
+                  ]}
+                />
+              </>
+            )}
             <Table
               rows={ledger.transactions}
               columns={[

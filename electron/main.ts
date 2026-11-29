@@ -180,6 +180,53 @@ async function systemAction(action: string, payload: unknown) {
       store.audit("purchase_printed", { id: p });
       return;
     }
+    case "khata.export": {
+      const p = V.khataPeriod.extend({ customer_id: V.id }).parse(payload);
+      const detail = store.dispatch("khata.detail", p);
+      const rows = [
+        {
+          date: detail.from,
+          reference: "Opening",
+          description: "Balance brought forward",
+          debit: 0,
+          credit: 0,
+          balance: detail.opening,
+        },
+        ...detail.events.map((e: Row) => ({
+          date: e.date,
+          reference: e.reference,
+          description: `${e.type}${e.description ? ` · ${e.description}` : ""}`,
+          debit: e.debit,
+          credit: e.credit,
+          balance: e.balance,
+        })),
+        {
+          date: detail.to,
+          reference: "Closing",
+          description: "Month closing balance",
+          debit: 0,
+          credit: 0,
+          balance: detail.closing,
+        },
+      ];
+      const saved = await dialog.showSaveDialog(mainWindow, {
+        defaultPath: join(
+          root,
+          "exports",
+          `customer-${p.customer_id}-khata-${p.month}.pdf`,
+        ),
+        filters: [{ name: "PDF statement", extensions: ["pdf"] }],
+      });
+      if (saved.canceled) return null;
+      await pdfReport(
+        saved.filePath!,
+        `${detail.party.name} · Khata ${p.month}`,
+        rows,
+        store.settings(),
+      );
+      store.audit("khata_exported", p);
+      return saved.filePath;
+    }
     case "party.export": {
       const p = z
         .object({ kind: z.enum(["customer", "supplier"]), id: V.id })
@@ -188,6 +235,14 @@ async function systemAction(action: string, payload: unknown) {
       if (!ledger.party) throw new Error("Contact not found.");
       let balance = ledger.party.opening_balance;
       const events: Row[] = [
+        ...(ledger.manual_entries || []).map((entry: Row) => ({
+          date: entry.date,
+          reference: `KH-${entry.id}`,
+          type: "Past udhar",
+          debit: entry.amount,
+          credit: 0,
+          order: 1,
+        })),
         ...ledger.transactions.map((t: Row) => ({
           date: t.created_at,
           reference: t.invoice,
@@ -199,7 +254,7 @@ async function systemAction(action: string, payload: unknown) {
         ...ledger.payments
           .filter((payment: Row) => payment.kind !== "refund")
           .map((payment: Row) => ({
-            date: payment.created_at,
+            date: payment.date || payment.created_at,
             reference: payment.note || payment.payment_method,
             type: "Payment",
             debit: 0,
@@ -561,6 +616,7 @@ async function dailyBackup() {
   }
 }
 const systemActions = new Set([
+  "khata.export",
   "purchase.print",
   "party.export",
   "receipt.print",

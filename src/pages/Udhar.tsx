@@ -18,6 +18,7 @@ import {
   useData,
 } from "../lib";
 import type { Row } from "../../shared/types";
+import CustomerKhata from "./CustomerKhata";
 import { displayDate } from "../../shared/display";
 
 const status = (loan: Row) =>
@@ -28,6 +29,29 @@ const status = (loan: Row) =>
       : "Outstanding";
 
 export default function Udhar() {
+  const [tab, setTab] = useState("customers");
+  return (
+    <>
+      <div className="tabs khata-modes" aria-label="Udhar registers">
+        <button
+          className={tab === "customers" ? "active" : ""}
+          onClick={() => setTab("customers")}
+        >
+          Customer khata
+        </button>
+        <button
+          className={tab === "loans" ? "active" : ""}
+          onClick={() => setTab("loans")}
+        >
+          Money loans
+        </button>
+      </div>
+      {tab === "customers" ? <CustomerKhata /> : <MoneyLoans />}
+    </>
+  );
+}
+
+function MoneyLoans() {
   const { data: loans = [], loading, error } = useData<Row[]>("loans");
   const { data: catalog } = useData("catalog");
   const preferences = useApp((s) => s.preferences);
@@ -55,7 +79,7 @@ export default function Udhar() {
     <>
       <PageHeading
         title="Udhar / Loans"
-        subtitle="Track money lent and borrowed, repayments, and due dates."
+        subtitle="Saleem Super Store company lending, repayments, and outstanding loan balances."
         actions={
           <button className="btn primary" onClick={() => setAdd(true)}>
             <Plus size={17} />
@@ -92,7 +116,7 @@ export default function Udhar() {
       </div>
       <Section
         title="Udhar register"
-        subtitle="Record money loans here. Credit from sales and stock receipts stays in customer and supplier accounts."
+        subtitle="Track money lent to companies and other business parties. Daily retail purchases stay in Customer khata."
       >
         <div className="toolbar">
           <SearchBox
@@ -128,13 +152,14 @@ export default function Udhar() {
               columns={[
                 {
                   key: "name",
-                  label: "Person / reference",
+                  label: "Company / reference",
                   render: (l) => (
                     <div className="udhar-contact">
                       <b>{l.name}</b>
                       <small>
                         UDH-{l.id}
                         {l.phone ? ` · ${l.phone}` : ""}
+                        {l.customer_id ? " · Customer khata linked" : ""}
                       </small>
                     </div>
                   ),
@@ -205,21 +230,8 @@ export default function Udhar() {
         </State>
       </Section>
       <p className="muted">
-        For credit on store invoices, open{" "}
-        <button
-          className="text-btn"
-          onClick={() => useApp.getState().navigate("Customers")}
-        >
-          Customers
-        </button>{" "}
-        or{" "}
-        <button
-          className="text-btn"
-          onClick={() => useApp.getState().navigate("Suppliers")}
-        >
-          Suppliers
-        </button>
-        .
+        Company lending and repayments are recorded here. Use Customer khata for
+        customers who buy products from Saleem Super Store day by day.
       </p>
       {add && (
         <LoanForm
@@ -313,7 +325,7 @@ function LoanForm({
   return (
     <Modal
       title="New udhar"
-      subtitle="Record money lent to someone or money borrowed by the store."
+      subtitle="Record a company loan separately from daily customer product purchases."
       onClose={onClose}
     >
       <Form
@@ -325,7 +337,8 @@ function LoanForm({
             {
               direction: f.get("direction"),
               name: f.get("name"),
-              phone: f.get("phone"),
+              phone: f.get("phone") || "",
+              customer_id: null,
               amount: paisa(f.get("amount")),
               date: f.get("date"),
               due_date: f.get("due_date") || null,
@@ -341,10 +354,10 @@ function LoanForm({
         <div className="modal-body">
           <div className="form-grid">
             <Field label="Loan type" name="direction" value="given">
-              <option value="given">Money lent (to receive)</option>
+              <option value="given">Money lent to company (to receive)</option>
               <option value="received">Money borrowed (to repay)</option>
             </Field>
-            <Field label="Person name" name="name" required />
+            <Field label="Company / party name" name="name" required />
             <Field label="Phone number" name="phone" type="tel" />
             <Field
               label="Amount (PKR)"

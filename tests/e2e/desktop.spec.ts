@@ -522,6 +522,7 @@ test("Udhar loans, repayment validation, filters, history and persistence", asyn
   await page
     .getByRole("button", { name: "Udhar / Loans", exact: true })
     .click();
+  await page.getByRole("button", { name: "Money loans", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Purchases", exact: true }),
   ).toHaveCount(0);
@@ -531,7 +532,7 @@ test("Udhar loans, repayment validation, filters, history and persistence", asyn
   const cashBefore = (await call("cash")).available;
   await page.getByRole("button", { name: "New udhar", exact: true }).click();
   let modal = page.getByRole("dialog");
-  await modal.getByLabel("Person name").fill("Ali Udhar");
+  await modal.getByLabel("Company / party name").fill("Ali Udhar");
   await modal.getByLabel("Phone number").fill("03001234567");
   await modal.getByLabel("Amount (PKR)", { exact: true }).fill("1250.50");
   await modal.getByLabel("Loan date").fill("2024-01-01");
@@ -571,7 +572,7 @@ test("Udhar loans, repayment validation, filters, history and persistence", asyn
   await page.getByRole("button", { name: "New udhar", exact: true }).click();
   modal = page.getByRole("dialog");
   await modal.getByLabel("Loan type").selectOption("received");
-  await modal.getByLabel("Person name").fill("Ahmed Borrowed");
+  await modal.getByLabel("Company / party name").fill("Ahmed Borrowed");
   await modal.getByLabel("Amount (PKR)", { exact: true }).fill("750");
   await modal.getByLabel("Payment method").selectOption("Bank Transfer");
   await modal.getByRole("button", { name: "Save udhar", exact: true }).click();
@@ -617,6 +618,7 @@ test("Udhar loans, repayment validation, filters, history and persistence", asyn
   await page
     .getByRole("button", { name: "Udhar / Loans", exact: true })
     .click();
+  await page.getByRole("button", { name: "Money loans", exact: true }).click();
   await expect(
     page
       .getByRole("row")
@@ -769,5 +771,273 @@ test("scanner checkout keeps payment visible with a long bill at laptop sizes", 
     .fill("no-such-product");
   await expect(
     page.getByText("No matching products", { exact: true }),
+  ).toBeVisible();
+});
+
+test("daily customer khata, monthly income, repayments, separate company loans and POS credit", async () => {
+  await page
+    .getByRole("button", { name: "Udhar / Loans", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Add khata customer", exact: true })
+    .click();
+  let modal = page.getByRole("dialog");
+  await modal.getByLabel("Customer name").fill("Rashid Monthly");
+  await modal.getByLabel("Phone number").fill("03121234567");
+  await modal.getByLabel("Monthly income / budget (PKR)").fill("12000");
+  await modal
+    .getByRole("button", { name: "Save customer", exact: true })
+    .click();
+  await expect(modal).not.toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Customer khata", exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "All customers", exact: true })
+    .click();
+  let row = page.getByRole("row").filter({ hasText: "Rashid Monthly" });
+  await expect(row).toContainText("12,000.00");
+  await row.getByRole("button", { name: "Open khata", exact: true }).click();
+  await page.getByLabel("Khata month").fill("2024-01");
+  for (const date of ["2024-01-02", "2024-01-03"]) {
+    await page
+      .getByRole("button", { name: "Add past udhar", exact: true })
+      .click();
+    modal = page.getByRole("dialog");
+    await modal.getByLabel("Purchase date").fill(date);
+    await modal.getByLabel("Udhar amount (PKR)").fill("6000");
+    await modal
+      .getByLabel("Products / purchase description")
+      .fill(`Daily household products ${date}`);
+    await modal
+      .getByRole("button", { name: "Save dated udhar", exact: true })
+      .click();
+    await expect(modal).not.toBeVisible();
+  }
+  await expect(
+    page.getByRole("row").filter({ hasText: "02/01/2024" }),
+  ).toContainText("6,000.00");
+  await expect(
+    page.getByRole("row").filter({ hasText: "03/01/2024" }),
+  ).toContainText("12,000.00");
+  const cash = (await call("cash")).available;
+  await page
+    .getByRole("button", { name: "Collect payment", exact: true })
+    .click();
+  modal = page.getByRole("dialog");
+  await modal.getByLabel("Payment amount (PKR)").fill("2000");
+  await modal.getByLabel("Payment date").fill("2024-01-04");
+  await modal.getByLabel("Payment method").selectOption("Cash");
+  await modal
+    .getByRole("button", { name: "Save payment", exact: true })
+    .click();
+  await expect(modal).not.toBeVisible();
+  expect((await call("cash")).available).toBe(cash + 200000);
+  const customer = (await call("customers")).find(
+    (c: any) => c.name === "Rashid Monthly",
+  );
+  await page.getByRole("button", { name: "Money loans", exact: true }).click();
+  await page.getByRole("button", { name: "New udhar", exact: true }).click();
+  modal = page.getByRole("dialog");
+  await expect(modal.getByLabel("Customer khata (optional)")).toHaveCount(0);
+  await modal.getByLabel("Company / party name").fill("Trade Supplies Ltd");
+  await modal.getByLabel("Amount (PKR)", { exact: true }).fill("1000");
+  await modal.getByLabel("Loan date").fill("2024-01-05");
+  await modal.getByLabel("Payment method").selectOption("Bank Transfer");
+  await modal.getByRole("button", { name: "Save udhar", exact: true }).click();
+  await expect(modal).not.toBeVisible();
+  await page
+    .getByRole("button", { name: "Customer khata", exact: true })
+    .click();
+  expect(
+    (await call("loans")).find((l: any) => l.name === "Trade Supplies Ltd")
+      .customer_id,
+  ).toBeNull();
+  await page.getByLabel("Khata month").fill("2024-01");
+  row = page.getByRole("row").filter({ hasText: "Rashid Monthly" });
+  await expect(row).toContainText("10,000.00");
+  await expect(row).toContainText("12,000.00");
+  await row.getByRole("button", { name: "Open khata", exact: true }).click();
+  await expect(
+    page.getByRole("row").filter({ hasText: "04/01/2024" }),
+  ).toContainText("10,000.00");
+  await page.screenshot({
+    path: "test-results/customer-khata.png",
+    fullPage: true,
+  });
+  await page
+    .getByRole("button", { name: "New credit sale", exact: true })
+    .click();
+  await expect(page.getByLabel("Select customer")).toHaveValue(
+    String(customer.id),
+  );
+  await page.keyboard.press("F2");
+  await page.keyboard.type("MILK-001", { delay: 2 });
+  await page.keyboard.press("Enter");
+  await expect(page.getByLabel("Quantity for Fresh Milk")).toHaveValue("1");
+  await page.getByLabel("Amount received", { exact: true }).fill("0");
+  await page.getByRole("button", { name: "Complete sale" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Sale completed" }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Start next sale", exact: true })
+    .click();
+  const d = await call("khata.detail", {
+    customer_id: customer.id,
+    month: "2024-01",
+  });
+  expect(d).toMatchObject({
+    closing: 1000000,
+    current_balance: 1023000,
+    collected: 200000,
+    udhar: 1200000,
+    loans: 0,
+  });
+  expect(d.party.monthly_income).toBe(1200000);
+  await page
+    .getByRole("button", { name: "Udhar / Loans", exact: true })
+    .click();
+  await page
+    .getByRole("row")
+    .filter({ hasText: "Rashid Monthly" })
+    .getByRole("button", { name: "Open khata", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "All transactions", exact: true })
+    .click();
+  const bill = (await call("sales")).find(
+    (s: any) => s.customer_id === customer.id,
+  );
+  await page.getByRole("button", { name: bill.invoice, exact: true }).click();
+  modal = page.getByRole("dialog");
+  await expect(modal).toContainText("Fresh Milk");
+  await modal.getByRole("button", { name: "Close dialog" }).click();
+  await page.getByLabel("Khata month").fill("2024-01");
+  const output = join(testData, "monthly-khata.pdf");
+  await application.evaluate(({ dialog }, file) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
+  }, output);
+  await page
+    .getByRole("button", { name: "Export month PDF", exact: true })
+    .click();
+  await expect
+    .poll(() => existsSync(output) && readFileSync(output).length > 100)
+    .toBe(true);
+  expect(readFileSync(output).subarray(0, 4).toString()).toBe("%PDF");
+  await page.reload();
+  await page
+    .getByRole("button", { name: "Udhar / Loans", exact: true })
+    .click();
+  row = page.getByRole("row").filter({ hasText: "Rashid Monthly" });
+  await expect(row).toContainText("10,230.00");
+  await expect(row).toContainText("12,000.00");
+});
+
+test("the same khata customer can record products on every visit without adding another customer", async () => {
+  await page
+    .getByRole("button", { name: "Add khata customer", exact: true })
+    .click();
+  let modal = page.getByRole("dialog");
+  await modal.getByLabel("Customer name").fill("Daily shopper");
+  await modal.getByLabel("Phone number").fill("03001112223");
+  await modal
+    .getByRole("button", { name: "Save customer", exact: true })
+    .click();
+  await expect(modal).not.toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Customer khata", exact: true }),
+  ).toBeVisible();
+  const customers = await call("customers");
+  const customer = customers.find((c: any) => c.name === "Daily shopper");
+  const count = customers.length;
+  const products = (await call("catalog")).products;
+  const milk = products.find((p: any) => p.barcode === "MILK-001");
+  const chips = products.find((p: any) => p.barcode === "COUNTER-1");
+  const cash = (await call("cash")).available;
+  await page
+    .getByRole("button", { name: "Add daily purchase", exact: true })
+    .click();
+  modal = page.getByRole("dialog", { name: "Add daily purchase", exact: true });
+  await modal
+    .getByLabel("Add product to daily purchase")
+    .selectOption(String(milk.id));
+  await modal.getByLabel("Daily purchase paid now (PKR)").fill("30");
+  await modal.getByLabel("Payment method").selectOption("Cash");
+  const savePurchase = await modal
+    .getByRole("button", { name: "Save daily purchase", exact: true })
+    .boundingBox();
+  expect(savePurchase!.y + savePurchase!.height).toBeLessThanOrEqual(
+    await page.evaluate(() => window.innerHeight),
+  );
+  await page.screenshot({
+    path: "test-results/daily-purchase-form.png",
+    fullPage: true,
+  });
+  await modal
+    .getByRole("button", { name: "Save daily purchase", exact: true })
+    .click();
+  await expect(modal).not.toBeVisible();
+  let d = await call("khata.detail", {
+    customer_id: customer.id,
+    month: new Date().toLocaleDateString("en-CA").slice(0, 7),
+  });
+  expect(d).toMatchObject({
+    udhar: 20000,
+    current_balance: 20000,
+    purchases: 23000,
+    paid_at_purchase: 3000,
+  });
+  await page
+    .getByRole("button", { name: "Add daily purchase", exact: true })
+    .click();
+  modal = page.getByRole("dialog", { name: "Add daily purchase", exact: true });
+  await modal
+    .getByLabel("Add product to daily purchase")
+    .selectOption(String(chips.id));
+  await modal.getByLabel("Daily quantity for Potato Chips").fill("2");
+  await modal
+    .getByRole("button", { name: "Save daily purchase", exact: true })
+    .click();
+  await expect(modal).not.toBeVisible();
+  d = await call("khata.detail", {
+    customer_id: customer.id,
+    month: new Date().toLocaleDateString("en-CA").slice(0, 7),
+  });
+  expect(d).toMatchObject({
+    udhar: 43000,
+    current_balance: 43000,
+    purchases: 46000,
+    collected: 0,
+  });
+  const bills = d.events.filter((e: any) => e.type === "Purchase");
+  expect(bills).toHaveLength(2);
+  expect(bills[0].sale_id).not.toBe(bills[1].sale_id);
+  expect(
+    bills.every((e: any) => e.date === new Date().toLocaleDateString("en-CA")),
+  ).toBe(true);
+  expect((await call("cash")).available).toBe(cash + 3000);
+  expect((await call("customers")).length).toBe(count);
+  await page
+    .getByRole("button", { name: "All transactions", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: bills[0].reference, exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: bills[1].reference, exact: true }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: "test-results/daily-customer-khata.png",
+    fullPage: true,
+  });
+  await page.reload();
+  await page
+    .getByRole("button", { name: "Udhar / Loans", exact: true })
+    .click();
+  const row = page.getByRole("row").filter({ hasText: "Daily shopper" });
+  await expect(row).toContainText("430.00");
+  await expect(
+    row.getByRole("button", { name: "Add daily purchase", exact: true }),
   ).toBeVisible();
 });

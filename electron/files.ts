@@ -28,7 +28,7 @@ export function validateBackup(filename: string) {
     const migration = db
       .prepare("SELECT MAX(version) AS version FROM schema_migrations")
       .get() as Row;
-    if (![1, 2, 3, 4, 5, 6].includes(migration.version))
+    if (![1, 2, 3, 4, 5, 6, 7].includes(migration.version))
       throw new Error("Backup version is not supported.");
     const expected = openDatabase(":memory:");
     try {
@@ -39,6 +39,11 @@ export function validateBackup(filename: string) {
         .all() as Row[];
       for (const { name } of tables) {
         if (
+          migration.version < 7 &&
+          ["customer_credit_entries", "khata_collections"].includes(name)
+        )
+          continue;
+        if (
           migration.version < 5 &&
           ["loans", "loan_repayments"].includes(name)
         )
@@ -47,6 +52,20 @@ export function validateBackup(filename: string) {
           expected.pragma(`table_info(${name})`) as Row[]
         ).filter(
           (column) =>
+            !(
+              migration.version < 7 &&
+              ((name === "customers" &&
+                ["monthly_income", "opening_balance_date"].includes(
+                  column.name,
+                )) ||
+                (name === "loans" && column.name === "customer_id") ||
+                (name === "payments" &&
+                  ["date", "request_id", "khata_collection_id"].includes(
+                    column.name,
+                  )) ||
+                (name === "loan_repayments" &&
+                  column.name === "khata_collection_id"))
+            ) &&
             !(
               migration.version < 2 &&
               name === "sales" &&

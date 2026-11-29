@@ -33,7 +33,7 @@ Dependency installation and building an installer may download development tools
 5. Record stock through **Inventory & Expiry → Receive stock**. Each received line creates a batch and movement record. Enter batch numbers and expiry dates for perishable products. Use a purchase with the actual opening-stock costs to enter opening inventory.
 6. Open **POS / New Sale**. A USB keyboard-wedge scanner should enter the barcode followed by Enter. Repeated scans increase quantity. Products can also be found by name and clicked. Decimal quantity entry supports weighed products.
 7. Enter the amount received, select the payment method and customer, and complete the sale. Print or save the receipt. Credit requires a registered customer and appropriate permission.
-8. Open **Udhar / Loans** to record money lent or borrowed, due dates, and partial or full repayments. Cash entries update the open register. Store invoice credit remains in Customers and Suppliers.
+8. Open **Udhar / Loans → Customer khata** for daily customer purchases, income/budget, monthly statements, repayments, and total outstanding. Select the customer in POS to record credit bills automatically. Add each customer once, then use **Add daily purchase** on every visit. Each bill keeps its products, date, payment, and unpaid balance. Use **Money loans** for company lending and repayments, separately from customer purchases.
 9. Record customer collections, supplier payments, expenses, and cash withdrawals as they occur. At closing, count the drawer and close the register; any difference is retained.
 
 See [the user guide](docs/USER-GUIDE.md) and [architecture notes](docs/ARCHITECTURE.md) for details.
@@ -58,7 +58,7 @@ Restore validates the selected file, makes a recovery snapshot, checkpoints and 
 
 ## Delivery checks
 
-The current build passed 45 Vitest unit/integration tests, four Playwright Electron scenarios, the TypeScript/production build, and packaged-runtime checks. End-to-end coverage includes first setup, barcode scanning, fractional purchases, billing, returns, held bills, cashier permissions, restart persistence, offline restrictions, 58/80 mm receipt PDFs, CSV round trips, statements, and backup restoration. The dependency audit reported zero known vulnerabilities at build time. Print tests stub the Windows spooler; physical printing is not represented as tested.
+The current build passed 56 Vitest unit/integration tests, six Playwright Electron scenarios, the TypeScript/production build, and packaged-runtime checks. End-to-end coverage includes first setup, barcode scanning, fractional purchases, billing, returns, held bills, cashier permissions, restart persistence, offline restrictions, 58/80 mm receipt PDFs, CSV round trips, statements, and backup restoration. The dependency audit reported zero known vulnerabilities at build time. Print tests stub the Windows spooler; physical printing is not represented as tested.
 
 Automated tests cover the business rules and a real Electron workflow. Physical 58/80 mm printer margins, A4 printing, the store's scanner suffix, USB-drive identification, and installer behavior on a clean Windows machine must be confirmed on the actual target hardware before commercial rollout. Windows code signing requires the store's signing certificate; an unsigned installer may show a Windows trust prompt.
 

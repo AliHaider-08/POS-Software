@@ -63,7 +63,21 @@ export async function api<T = any>(
     throw new Error(
       "Open this application in Electron. Local database access is unavailable in a web browser.",
     );
-  return window.store.call<T>(action, payload);
+  try {
+    return await window.store.call<T>(action, payload);
+  } catch (error) {
+    if (
+      action.startsWith("khata.") &&
+      error instanceof Error &&
+      ["Unknown operation.", "Operation is not permitted."].includes(
+        error.message,
+      )
+    )
+      throw new Error(
+        "The running system needs a restart to load Customer khata. Close Saleem Super Store and open it again, then retry. Saved records will be kept.",
+      );
+    throw error;
+  }
 }
 export async function perform(
   action: string,
@@ -441,6 +455,7 @@ export function Table({
             {rows.length} records
           </span>
           <button
+            type="button"
             className="btn small-btn"
             disabled={current === 0}
             onClick={() => setPage(current - 1)}
@@ -448,6 +463,7 @@ export function Table({
             Previous
           </button>
           <button
+            type="button"
             className="btn small-btn"
             disabled={(current + 1) * 50 >= rows.length}
             onClick={() => setPage(current + 1)}

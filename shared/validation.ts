@@ -80,6 +80,8 @@ export const party = z.object({
   phone: z.string().max(60).default(""),
   address: z.string().max(500).default(""),
   opening_balance: money.default(0),
+  opening_balance_date: date.optional(),
+  monthly_income: money.optional(),
 });
 export const adjustment = z.object({
   batch_id: id,
@@ -104,14 +106,38 @@ export const payment = z.object({
   amount: money.refine((v) => v > 0),
   payment_method: text,
   note: z.string().max(500).default(""),
+  date: date.optional(),
+  request_id: z.string().uuid().optional(),
 });
 export const loan = z.object({
+  customer_id: id.nullable().default(null),
   direction: z.enum(["given", "received"]),
   name: text,
   phone: z.string().trim().max(60).default(""),
   amount: money.refine((v) => v > 0),
   date,
   due_date: date.nullable().default(null),
+  payment_method: text,
+  note: z.string().trim().max(500).default(""),
+  request_id: z.string().uuid(),
+});
+export const khataPeriod = z.object({
+  month: z
+    .string()
+    .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+    .refine((v) => Number(v.slice(0, 4)) >= 1, "Invalid month"),
+});
+export const khataEntry = z.object({
+  customer_id: id,
+  amount: money.refine((v) => v > 0),
+  date,
+  description: z.string().trim().min(3).max(500),
+  request_id: z.string().uuid(),
+});
+export const khataCollection = z.object({
+  customer_id: id,
+  amount: money.refine((v) => v > 0),
+  date,
   payment_method: text,
   note: z.string().trim().max(500).default(""),
   request_id: z.string().uuid(),
