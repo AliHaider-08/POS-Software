@@ -43,6 +43,7 @@ import {
 } from "../lib";
 import type { Row } from "../../shared/types";
 import PrivateFinances from "../components/PrivateFinances";
+import DeviceSettings from "../components/DeviceSettings";
 import { PrivacyPasswordSettings } from "../components/PrivacyPassword";
 export function ExpensesCash() {
   const { data: cash, error, loading } = useData("cash");
@@ -862,6 +863,7 @@ export function SettingsPage() {
         {(user?.role === "admin"
           ? [
               ["business", "Business & POS"],
+              ["devices", "Printer & scanner"],
               ["users", "User accounts"],
               ["audit", "Audit & login history"],
               ["privacy", "Financial privacy"],
@@ -880,6 +882,8 @@ export function SettingsPage() {
       </div>
       {tab === "business" ? (
         <BusinessSettings />
+      ) : tab === "devices" ? (
+        <DeviceSettings />
       ) : tab === "users" ? (
         <UserSettings />
       ) : tab === "audit" ? (
@@ -889,7 +893,7 @@ export function SettingsPage() {
       ) : (
         <Section
           title="Change your password"
-          subtitle="Choose a password with at least 10 characters."
+          subtitle="Choose a password or passphrase with at least 12 characters."
         >
           <Form
             submit="Change password"
@@ -931,7 +935,6 @@ export function SettingsPage() {
 }
 function BusinessSettings() {
   const { data: s, error, loading } = useData("settings");
-  const { data: printers } = useData<Row[]>("printers");
   return (
     <State loading={loading} error={error}>
       {s && (
@@ -949,9 +952,9 @@ function BusinessSettings() {
                 business_name: f.get("business_name"),
                 address: f.get("address"),
                 phone: f.get("phone"),
-                receipt_width: f.get("receipt_width"),
+                receipt_width: s.receipt_width,
                 receipt_footer: f.get("receipt_footer"),
-                printer: f.get("printer"),
+                printer: s.printer,
                 payment_methods: methods,
                 expiry_days: Number(f.get("expiry_days")),
                 allow_cashier_discount: f.has("allow_cashier_discount"),
@@ -960,7 +963,7 @@ function BusinessSettings() {
                 date_format: f.get("date_format"),
                 time_format: f.get("time_format"),
                 default_payment: f.get("default_payment"),
-                scanner_auto_focus: f.has("scanner_auto_focus"),
+                scanner_auto_focus: s.scanner_auto_focus,
               },
               "Settings saved",
             );
@@ -1029,25 +1032,13 @@ function BusinessSettings() {
             </Section>
             <Section
               title="Receipt & payments"
-              subtitle="Support for 58 mm and 80 mm thermal printers."
+              subtitle="Receipt details and payment methods."
             >
               <div className="settings-block">
-                <Field label="Receipt printer" name="printer" value={s.printer}>
-                  <option value="">System default printer</option>
-                  {printers?.map((p) => (
-                    <option key={p.name} value={p.name}>
-                      {p.displayName || p.name}
-                    </option>
-                  ))}
-                </Field>
-                <Field
-                  label="Receipt width"
-                  name="receipt_width"
-                  value={s.receipt_width}
-                >
-                  <option value="58">58 mm</option>
-                  <option value="80">80 mm</option>
-                </Field>
+                <p className="muted">
+                  Choose your receipt printer, paper width and scanner options
+                  in the Printer & scanner tab.
+                </p>
                 <Field
                   label="Receipt footer"
                   name="receipt_footer"
@@ -1098,12 +1089,6 @@ function BusinessSettings() {
             >
               <div className="settings-block">
                 <Field
-                  label="Automatically focus barcode input"
-                  name="scanner_auto_focus"
-                  type="checkbox"
-                  value={s.scanner_auto_focus}
-                />
-                <Field
                   label="Expiry warning period (days)"
                   name="expiry_days"
                   type="number"
@@ -1135,7 +1120,7 @@ function UserSettings() {
     <>
       <Section
         title="User accounts"
-        subtitle="Give cashiers access to billing and register operations."
+        subtitle="Create POS-only cashier accounts connected to this store's products and inventory."
         actions={
           <button className="btn primary" onClick={() => setEdit({})}>
             <Plus size={16} />
@@ -1143,6 +1128,14 @@ function UserSettings() {
           </button>
         }
       >
+        <div className="info-banner">
+          Each cashier signs in with their own username. Products, prices, stock
+          and POS permissions come from this store. Cashier sales appear in the
+          admin dashboard and sales history under that cashier's account. The
+          Cashiers can open the register in POS with the starting cash. The
+          administrator manages register closing, withdrawals, purchases,
+          reports and settings.
+        </div>
         <State loading={loading} error={error}>
           <Table
             rows={rows || []}
@@ -1154,7 +1147,9 @@ function UserSettings() {
                 label: "Role",
                 render: (r) => (
                   <Badge tone={r.role === "admin" ? "maroon" : "neutral"}>
-                    {r.role === "admin" ? "Administrator" : "Cashier"}
+                    {r.role === "admin"
+                      ? "Administrator"
+                      : "Cashier · POS only"}
                   </Badge>
                 ),
               },
@@ -1220,7 +1215,7 @@ function UserSettings() {
                 }
                 type="password"
                 required={!edit.id}
-                help="Use at least 10 characters."
+                help="Use a password or passphrase with at least 12 characters."
               />
               <Field name="role" label="Role" value={edit.role || "cashier"}>
                 <option value="cashier">Cashier</option>

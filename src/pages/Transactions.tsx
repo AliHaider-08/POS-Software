@@ -11,6 +11,9 @@ import {
   ShieldCheck,
   Pencil,
   FileText,
+  Package,
+  ContactRound,
+  ShoppingCart,
 } from "lucide-react";
 import {
   api,
@@ -43,6 +46,8 @@ function StockReceiptForm({
 }) {
   const [lines, setLines] = useState<Row[]>([]);
   const [requestId] = useState(crypto.randomUUID());
+  const [paid, setPaid] = useState("0");
+  const paidAmount = Math.round(Number(paid || 0) * 100);
   const total = lines.reduce(
     (s, l) => s + Math.round((l.quantity * l.unit_cost) / 1000),
     0,
@@ -59,6 +64,7 @@ function StockReceiptForm({
     >
       <Form
         submit="Receive stock"
+        submitDisabled={!lines.length || paidAmount > total}
         onCancel={onClose}
         onSubmit={async (f) => {
           await perform(
@@ -120,6 +126,7 @@ function StockReceiptForm({
                     batch_number: "",
                     expiry_date: "",
                     expiry_tracking: p.expiry_tracking,
+                    unit: p.unit,
                   },
                 ]);
             }}
@@ -153,6 +160,9 @@ function StockReceiptForm({
                       <tr key={i}>
                         <td>
                           <b>{l.name}</b>
+                          <small className="purchase-unit">
+                            Quantity in {l.unit}
+                          </small>
                         </td>
                         <td>
                           <input
@@ -237,14 +247,20 @@ function StockReceiptForm({
             )}
           </div>
           <div className="form-grid">
-            <Field
-              label="Amount paid (PKR)"
-              name="paid"
-              type="number"
-              step="0.01"
-              min="0"
-              value={0}
-            />
+            <label className="field">
+              <span>Amount paid (PKR)</span>
+              <input
+                aria-label="Amount paid (PKR)"
+                name="paid"
+                type="number"
+                step="0.01"
+                min="0"
+                max={total / 100}
+                value={paid}
+                onChange={(e) => setPaid(e.target.value)}
+              />
+              <small>Enter zero for an unpaid supplier purchase.</small>
+            </label>
             <Field label="Payment method" name="method">
               {catalog.settings.payment_methods.map((m: string) => (
                 <option key={m}>{m}</option>
@@ -255,7 +271,18 @@ function StockReceiptForm({
             <div>
               Purchase total <b>{money(total)}</b>
             </div>
+            <div>
+              Paid now <b>{money(paidAmount)}</b>
+            </div>
+            <div>
+              Supplier payable <b>{money(Math.max(0, total - paidAmount))}</b>
+            </div>
           </div>
+          <p className="muted">
+            Save one invoice per supplier company. Add all products received on
+            that invoice; each line creates its own stock batch. Unpaid amounts
+            go to the supplier account.
+          </p>
         </div>
       </Form>
     </Modal>
@@ -318,9 +345,13 @@ export function Sales() {
             onChange={(e) => setCashier(e.target.value)}
           >
             <option value="">All cashiers</option>
-            {[...new Set((rows || []).map((r) => r.cashier))].map((c) => (
-              <option key={c}>{c}</option>
-            ))}
+            {[...new Map((rows || []).map((r) => [r.user_id, r])).values()].map(
+              (c) => (
+                <option key={c.user_id} value={c.user_id}>
+                  {c.cashier} (@{c.cashier_username})
+                </option>
+              ),
+            )}
           </select>
         </div>
         <State loading={loading} error={error}>
@@ -332,7 +363,7 @@ export function Sales() {
                   .includes(search.toLowerCase()) &&
                 (!from || r.created_at.startsWith(from)) &&
                 (!method || r.payment_method === method) &&
-                (!cashier || r.cashier === cashier),
+                (!cashier || String(r.user_id) === cashier),
             )}
             empty="No sales recorded"
             onRow={async (r) => setDetail(await api("sale.detail", r.id))}
@@ -348,7 +379,18 @@ export function Sales() {
                 label: "Customer",
                 render: (r) => r.customer || "Walk-in customer",
               },
-              { key: "cashier", label: "Cashier" },
+              {
+                key: "cashier",
+                label: "Cashier",
+                render: (r) => (
+                  <span>
+                    {r.cashier}
+                    <small className="account-username">
+                      @{r.cashier_username}
+                    </small>
+                  </span>
+                ),
+              },
               {
                 key: "payment_method",
                 label: "Payment",
@@ -626,9 +668,157 @@ function ReturnForm({
     </Modal>
   );
 }
+function PurchaseHistory() {
+  const purchases = useData<Row[]>("purchases");
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState<number | null>(null);
+  const detail = useData<Row>("purchase.detail", selected, selected !== null);
+  return (
+    <>
+      <Section
+        title="Supplier purchase invoices"
+        subtitle="Review which company supplied each product, its cost, and the payment recorded when stock was received."
+      >
+        <div className="toolbar">
+          <SearchBox
+            value={search}
+            onChange={setSearch}
+            placeholder="Search purchase invoice, supplier, or reference…"
+          />
+        </div>
+        <State loading={purchases.loading} error={purchases.error}>
+          <Table
+            rows={(purchases.data || []).filter((p) =>
+              `${p.invoice} ${p.supplier} ${p.reference}`
+                .toLowerCase()
+                .includes(search.toLowerCase()),
+            )}
+            empty="Receive your first supplier purchase"
+            columns={[
+              {
+                key: "invoice",
+                label: "Purchase invoice",
+                render: (p) => (
+                  <button
+                    className="text-btn"
+                    onClick={() => setSelected(p.id)}
+                  >
+                    {p.invoice}
+                  </button>
+                ),
+              },
+              { key: "date", label: "Purchase date" },
+              { key: "supplier", label: "Supplier company" },
+              { key: "reference", label: "Supplier reference" },
+              { key: "total", label: "Total", render: (p) => money(p.total) },
+              {
+                key: "paid",
+                label: "Paid at purchase",
+                render: (p) => money(p.paid),
+              },
+              {
+                key: "unpaid",
+                label: "Unpaid at purchase",
+                render: (p) => money(p.total - p.paid),
+              },
+            ]}
+          />
+        </State>
+      </Section>
+      {selected !== null && (
+        <Modal
+          title="Purchase invoice"
+          subtitle={detail.data?.invoice}
+          wide
+          onClose={() => setSelected(null)}
+        >
+          <div className="modal-body">
+            <State loading={detail.loading} error={detail.error}>
+              {detail.data && (
+                <>
+                  <p>
+                    <b>Supplier:</b> {detail.data.supplier} ·{" "}
+                    <b>Purchase date:</b> {detail.data.date}
+                  </p>
+                  {detail.data.reference && (
+                    <p className="muted">
+                      Supplier reference: {detail.data.reference}
+                    </p>
+                  )}
+                  <Table
+                    rows={detail.data.items}
+                    columns={[
+                      { key: "product", label: "Product" },
+                      { key: "batch_number", label: "Batch" },
+                      { key: "expiry_date", label: "Expiry" },
+                      {
+                        key: "quantity",
+                        label: "Quantity",
+                        render: (r) => `${qty(r.quantity)} ${r.unit}`,
+                      },
+                      {
+                        key: "unit_cost",
+                        label: "Unit cost",
+                        render: (r) => money(r.unit_cost),
+                      },
+                      {
+                        key: "total",
+                        label: "Total",
+                        render: (r) => money(r.total),
+                      },
+                    ]}
+                  />
+                  <div className="invoice-totals">
+                    <div>
+                      Purchase total <b>{money(detail.data.total)}</b>
+                    </div>
+                    <div>
+                      Paid at purchase ({detail.data.payment_method}){" "}
+                      <b>{money(detail.data.paid)}</b>
+                    </div>
+                    <div>
+                      Unpaid at purchase{" "}
+                      <b>{money(detail.data.total - detail.data.paid)}</b>
+                    </div>
+                  </div>
+                  <p className="muted">
+                    Later supplier payments are listed in Suppliers → Statement.
+                  </p>
+                  <div className="form-footer">
+                    <button
+                      className="btn"
+                      onClick={() =>
+                        perform(
+                          "purchase.print",
+                          selected,
+                          "Purchase invoice sent to printer",
+                        ).catch(() => {})
+                      }
+                    >
+                      <Printer size={17} />
+                      Print purchase invoice
+                    </button>
+                  </div>
+                </>
+              )}
+            </State>
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}
 export function Inventory() {
-  const { data: catalog } = useData("catalog");
-  const { data: suppliers } = useData<Row[]>("suppliers");
+  const catalogState = useData("catalog");
+  const supplierState = useData<Row[]>("suppliers");
+  const catalog = catalogState.data;
+  const suppliers = supplierState.data;
+  const activeProducts = (catalog?.products || []).filter((p: Row) => p.active);
+  const stockedProducts = activeProducts.filter(
+    (p: Row) => p.sellable_stock > 0,
+  );
+  const canReceive = activeProducts.length > 0 && !!suppliers?.length;
+  const navigate = useApp((s) => s.navigate);
   const [receive, setReceive] = useState(false);
   const { data, error, loading } = useData("inventory");
   const [search, setSearch] = useState("");
@@ -661,12 +851,95 @@ export function Inventory() {
         title="Inventory & expiry"
         subtitle="Follow every batch, monitor freshness, and maintain accurate stock."
         actions={
-          <button className="btn primary" onClick={() => setReceive(true)}>
-            <Plus size={17} />
-            Receive stock
-          </button>
+          <>
+            <button className="btn" onClick={() => navigate("Products")}>
+              <Package size={16} />
+              Add products
+            </button>
+            <button className="btn" onClick={() => navigate("Suppliers")}>
+              <ContactRound size={16} />
+              Manage suppliers
+            </button>
+            <button
+              className="btn primary"
+              disabled={
+                !canReceive || catalogState.loading || supplierState.loading
+              }
+              onClick={() => setReceive(true)}
+            >
+              <Plus size={17} />
+              Receive stock
+            </button>
+          </>
         }
       />
+      <State
+        loading={catalogState.loading || supplierState.loading}
+        error={catalogState.error || supplierState.error}
+      >
+        <section
+          className="card stock-workflow"
+          aria-label="Product to sale workflow"
+        >
+          <div className="stock-workflow-heading">
+            <div>
+              <h2>Products first. Receive stock. Then sell.</h2>
+              <p>
+                Register each product once. Record purchases from each supplier
+                company to put quantities on your shelves.
+              </p>
+            </div>
+            <button
+              className="btn"
+              disabled={!stockedProducts.length}
+              onClick={() => navigate("POS / New Sale")}
+            >
+              <ShoppingCart size={16} />
+              Sell available stock
+            </button>
+          </div>
+          <ol>
+            {[
+              {
+                title: "Add products",
+                detail: `${activeProducts.length} registered · add individually or import CSV`,
+                done: activeProducts.length > 0,
+              },
+              {
+                title: "Add supplier companies",
+                detail: `${suppliers?.length || 0} suppliers · who you purchase from`,
+                done: !!suppliers?.length,
+              },
+              {
+                title: "Receive supplier purchases",
+                detail:
+                  "Enter products, quantities, costs, batches and payment",
+                done: batches.length > 0,
+              },
+              {
+                title: "Sell through POS",
+                detail: `${stockedProducts.length} products have sellable stock`,
+                done: stockedProducts.length > 0,
+              },
+            ].map((step, i) => (
+              <li key={step.title} className={step.done ? "done" : ""}>
+                <span>{i + 1}</span>
+                <div>
+                  <b>{step.title}</b>
+                  <small>{step.detail}</small>
+                </div>
+              </li>
+            ))}
+          </ol>
+          {!canReceive && (
+            <p className="stock-workflow-note">
+              {!activeProducts.length
+                ? "Start in Add products: enter or import the products you stock. New products start with zero quantity."
+                : "Add at least one supplier company before receiving its products into stock."}
+            </p>
+          )}
+        </section>
+      </State>
       <div className="stats-grid compact-stats">
         {[
           {
@@ -725,143 +998,163 @@ export function Inventory() {
         >
           Movement history
         </button>
+        <button
+          className={tab === "purchases" ? "active" : ""}
+          onClick={() => setTab("purchases")}
+        >
+          Supplier purchases
+        </button>
       </div>
-      <Section
-        title={tab === "batches" ? "Batch inventory" : "Stock movement history"}
-        subtitle={
-          tab === "batches"
-            ? "Earliest valid expiry is allocated first during sales."
-            : "Every received, sold, returned, or adjusted quantity is recorded."
-        }
-      >
-        <div className="toolbar">
-          <SearchBox
-            value={search}
-            onChange={setSearch}
-            placeholder="Search product or batch…"
-          />
-          {tab === "batches" && (
-            <select
-              aria-label="Expiry filter"
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-            >
-              <option value="all">All batches</option>
-              <option value="today">Expiring today</option>
-              <option value="3">Expiring within 3 days</option>
-              <option value="7">Expiring within 7 days</option>
-              <option value="30">Expiring within 30 days</option>
-              <option value="expired">Expired</option>
-              <option value="quarantine">Quarantined returns</option>
-            </select>
-          )}
-        </div>
-        <State loading={loading} error={error}>
-          {tab === "batches" ? (
-            <Table
-              rows={filtered}
-              empty="No stock batches found"
-              columns={[
-                {
-                  key: "product",
-                  label: "Product",
-                  render: (b) => <b>{b.product}</b>,
-                },
-                { key: "batch_number", label: "Batch" },
-                { key: "expiry_date", label: "Expiry" },
-                {
-                  key: "remaining",
-                  label: "Remaining",
-                  render: (b) => `${qty(b.remaining)} ${b.unit}`,
-                },
-                {
-                  key: "unit_cost",
-                  label: "Batch cost",
-                  render: (b) => money(b.unit_cost),
-                },
-                {
-                  key: "status",
-                  label: "Status",
-                  render: (b) => (
-                    <Badge
-                      tone={
-                        b.status === "quarantine"
-                          ? "amber"
+      {tab === "purchases" ? (
+        <PurchaseHistory />
+      ) : (
+        <Section
+          title={
+            tab === "batches" ? "Batch inventory" : "Stock movement history"
+          }
+          subtitle={
+            tab === "batches"
+              ? "Earliest valid expiry is allocated first during sales."
+              : "Every received, sold, returned, or adjusted quantity is recorded."
+          }
+        >
+          <div className="toolbar">
+            <SearchBox
+              value={search}
+              onChange={setSearch}
+              placeholder="Search product or batch…"
+            />
+            {tab === "batches" && (
+              <select
+                aria-label="Expiry filter"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+              >
+                <option value="all">All batches</option>
+                <option value="today">Expiring today</option>
+                <option value="3">Expiring within 3 days</option>
+                <option value="7">Expiring within 7 days</option>
+                <option value="30">Expiring within 30 days</option>
+                <option value="expired">Expired</option>
+                <option value="quarantine">Quarantined returns</option>
+              </select>
+            )}
+          </div>
+          <State loading={loading} error={error}>
+            {tab === "batches" ? (
+              <Table
+                rows={filtered}
+                empty="No stock batches found"
+                columns={[
+                  {
+                    key: "product",
+                    label: "Product",
+                    render: (b) => <b>{b.product}</b>,
+                  },
+                  { key: "batch_number", label: "Batch" },
+                  {
+                    key: "supplier",
+                    label: "Supplier company",
+                    render: (b) => b.supplier || "—",
+                  },
+                  { key: "expiry_date", label: "Expiry" },
+                  {
+                    key: "remaining",
+                    label: "Remaining",
+                    render: (b) => `${qty(b.remaining)} ${b.unit}`,
+                  },
+                  {
+                    key: "unit_cost",
+                    label: "Batch cost",
+                    render: (b) => money(b.unit_cost),
+                  },
+                  {
+                    key: "status",
+                    label: "Status",
+                    render: (b) => (
+                      <Badge
+                        tone={
+                          b.status === "quarantine"
+                            ? "amber"
+                            : b.days_left !== null && b.days_left < 0
+                              ? "red"
+                              : b.remaining
+                                ? "green"
+                                : "neutral"
+                        }
+                      >
+                        {b.status === "quarantine"
+                          ? "Quarantine"
                           : b.days_left !== null && b.days_left < 0
-                            ? "red"
+                            ? "Expired"
                             : b.remaining
-                              ? "green"
-                              : "neutral"
-                      }
-                    >
-                      {b.status === "quarantine"
-                        ? "Quarantine"
-                        : b.days_left !== null && b.days_left < 0
-                          ? "Expired"
-                          : b.remaining
-                            ? "Available"
-                            : "Depleted"}
-                    </Badge>
-                  ),
-                },
-                {
-                  key: "actions",
-                  label: "Actions",
-                  render: (b) => (
-                    <div className="row-actions">
-                      <button className="text-btn" onClick={() => setAdjust(b)}>
-                        Adjust
-                      </button>
-                      {b.status === "quarantine" && b.remaining > 0 && (
+                              ? "Available"
+                              : "Depleted"}
+                      </Badge>
+                    ),
+                  },
+                  {
+                    key: "actions",
+                    label: "Actions",
+                    render: (b) => (
+                      <div className="row-actions">
                         <button
                           className="text-btn"
-                          onClick={() => setApprove(b)}
+                          onClick={() => setAdjust(b)}
                         >
-                          Inspect & approve
+                          Adjust
                         </button>
-                      )}
-                    </div>
-                  ),
-                },
-              ]}
-            />
-          ) : (
-            <Table
-              rows={(data?.movements || []).filter((r: Row) =>
-                `${r.product} ${r.batch_number}`
-                  .toLowerCase()
-                  .includes(search.toLowerCase()),
-              )}
-              columns={[
-                { key: "created_at", label: "Date & time" },
-                { key: "product", label: "Product" },
-                { key: "batch_number", label: "Batch" },
-                {
-                  key: "quantity",
-                  label: "Change",
-                  render: (r) => (
-                    <b
-                      className={
-                        r.quantity < 0 ? "danger-text" : "success-text"
-                      }
-                    >
-                      {r.quantity > 0 ? "+" : ""}
-                      {qty(r.quantity)}
-                    </b>
-                  ),
-                },
-                {
-                  key: "type",
-                  label: "Type",
-                  render: (r) => <Badge>{r.type.replaceAll("_", " ")}</Badge>,
-                },
-                { key: "reference", label: "Reference" },
-                { key: "note", label: "Note" },
-              ]}
-            />
-          )}
-        </State>
-      </Section>
+                        {b.status === "quarantine" && b.remaining > 0 && (
+                          <button
+                            className="text-btn"
+                            onClick={() => setApprove(b)}
+                          >
+                            Inspect & approve
+                          </button>
+                        )}
+                      </div>
+                    ),
+                  },
+                ]}
+              />
+            ) : (
+              <Table
+                rows={(data?.movements || []).filter((r: Row) =>
+                  `${r.product} ${r.batch_number}`
+                    .toLowerCase()
+                    .includes(search.toLowerCase()),
+                )}
+                columns={[
+                  { key: "created_at", label: "Date & time" },
+                  { key: "product", label: "Product" },
+                  { key: "batch_number", label: "Batch" },
+                  {
+                    key: "quantity",
+                    label: "Change",
+                    render: (r) => (
+                      <b
+                        className={
+                          r.quantity < 0 ? "danger-text" : "success-text"
+                        }
+                      >
+                        {r.quantity > 0 ? "+" : ""}
+                        {qty(r.quantity)}
+                      </b>
+                    ),
+                  },
+                  {
+                    key: "type",
+                    label: "Type",
+                    render: (r) => <Badge>{r.type.replaceAll("_", " ")}</Badge>,
+                  },
+                  { key: "reference", label: "Reference" },
+                  { key: "note", label: "Note" },
+                ]}
+              />
+            )}
+          </State>
+        </Section>
+      )}
       {receive && catalog && suppliers && (
         <StockReceiptForm
           catalog={catalog}

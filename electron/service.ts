@@ -1,8 +1,17 @@
-import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import {
+  AuthenticationAttempts,
+  dummyPasswordHash,
+  hashPassword,
+  needsPasswordUpgrade,
+  verifyPassword,
+} from "./security";
+export { hashPassword, verifyPassword } from "./security";
 import { z } from "zod";
 import * as V from "../shared/validation";
 import type { Row, User } from "../shared/types";
 import type { DB } from "./database";
+import { CASHIER_ACTIONS } from "../shared/access";
 import {
   khataSummary,
   khataDetail,
@@ -16,27 +25,38 @@ const today = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
-export const hashPassword = (password: string) => {
-  const salt = randomBytes(16).toString("hex");
-  return `${salt}:${scryptSync(password, salt, 64).toString("hex")}`;
-};
-export function verifyPassword(password: string, hash: string) {
-  const [salt, value] = hash.split(":");
-  if (!salt || !value) return false;
-  const expected = Buffer.from(value, "hex");
-  const actual = scryptSync(password, salt, 64);
-  return expected.length === actual.length && timingSafeEqual(expected, actual);
-}
 export class StoreService {
   user: User | null = null;
-  private failures = new Map<string, { count: number; until: number }>();
+  private failures: AuthenticationAttempts;
+  private sessionStartedAt = 0;
+  private lastActivityAt = 0;
+  private sessionPasswordHash = "";
   private financeAccess: {
     token: string;
     userId: number;
     expiresAt: number;
     passwordHash: string;
   } | null = null;
-  constructor(public db: DB) {}
+  constructor(public db: DB) {
+    this.failures = new AuthenticationAttempts(() => this.db);
+  }
+  lockSession(reason = "manual") {
+    const userId = this.user?.id;
+    this.user = null;
+    this.financeAccess = null;
+    this.sessionPasswordHash = "";
+    if (userId) {
+      try {
+        this.run(
+          "INSERT INTO audit_logs(user_id,action,details) VALUES(?,'session_locked',?)",
+          userId,
+          JSON.stringify({ reason }),
+        );
+      } catch {
+        /* A disk or audit failure must never prevent the workspace from locking. */
+      }
+    }
+  }
   all(sql: string, ...args: any[]): Row[] {
     return this.db.prepare(sql).all(...args) as Row[];
   }
@@ -55,26 +75,45 @@ export class StoreService {
     );
   }
   settings(): Row {
-    return Object.fromEntries(
-      this.all(
-        "SELECT * FROM settings WHERE key <> 'finance_password_hash'",
-      ).map((r) => [r.key, JSON.parse(r.value)]),
-    );
+    return {
+      scanner_suffix: "enter",
+      receipt_direct_print: false,
+      ...Object.fromEntries(
+        this.all(
+          "SELECT * FROM settings WHERE key <> 'finance_password_hash'",
+        ).map((r) => [r.key, JSON.parse(r.value)]),
+      ),
+    };
   }
   requireAdmin() {
     this.requireUser();
     if (this.user?.role !== "admin")
       throw new Error("Administrator permission required.");
   }
+  requireOperation(action: string) {
+    this.requireUser();
+    if (this.user!.role === "cashier" && !CASHIER_ACTIONS.has(action))
+      throw new Error(
+        "Administrator permission required. Cashier accounts can use POS only.",
+      );
+  }
   requireUser() {
     if (!this.user) throw new Error("Please sign in.");
     const row = this.one(
-      "SELECT u.active,r.name AS role FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=?",
+      "SELECT u.active,u.password_hash,r.name AS role FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=?",
       this.user.id,
     );
     if (!row?.active) {
-      this.user = null;
+      this.lockSession("account_disabled");
       throw new Error("Account disabled.");
+    }
+    if (
+      row.password_hash !== this.sessionPasswordHash ||
+      Date.now() - this.lastActivityAt >= 15 * 60_000 ||
+      Date.now() - this.sessionStartedAt >= 8 * 60 * 60_000
+    ) {
+      this.lockSession("expired_or_credentials_changed");
+      throw new Error("Session expired. Please sign in again.");
     }
     this.user.role = row.role;
   }
@@ -126,6 +165,13 @@ export class StoreService {
     );
   }
   status() {
+    if (this.user) {
+      try {
+        this.requireUser();
+      } catch {
+        /* The sign-in screen receives a locked session. */
+      }
+    }
     return {
       initialized: !!this.one("SELECT id FROM users LIMIT 1"),
       user: this.user,
@@ -148,25 +194,45 @@ export class StoreService {
   }
   login(payload: unknown) {
     const data = V.credentials.parse(payload);
-    const key = data.username.toLowerCase();
-    const attempt = this.failures.get(key);
-    if (attempt && attempt.until > Date.now())
-      throw new Error("Too many attempts. Try again in a minute.");
     const row = this.one(
       "SELECT u.*,r.name AS role FROM users u JOIN roles r ON r.id=u.role_id WHERE u.username=? COLLATE NOCASE",
       data.username,
     );
-    if (!row?.active || !verifyPassword(data.password, row.password_hash)) {
+    const key = `account:${row?.id ?? "unknown"}`;
+    const attempt = this.failures.get(key);
+    this.user = null;
+    this.financeAccess = null;
+    if (attempt && attempt.until > Date.now())
+      throw new Error(
+        "Incorrect username or password, or sign-in temporarily locked. Try again later.",
+      );
+    const validPassword = verifyPassword(
+      data.password,
+      row?.password_hash || dummyPasswordHash,
+    );
+    if (!row?.active || !validPassword) {
       const count = (attempt?.count || 0) + 1;
       this.failures.set(key, {
         count,
         until: count >= 5 ? Date.now() + 60_000 : 0,
       });
       this.audit("login_failed", { username: data.username });
-      throw new Error("Incorrect username or password.");
+      throw new Error(
+        "Incorrect username or password, or sign-in temporarily locked. Try again later.",
+      );
     }
     this.failures.delete(key);
     this.financeAccess = null;
+    if (needsPasswordUpgrade(row.password_hash)) {
+      row.password_hash = hashPassword(data.password);
+      this.run(
+        "UPDATE users SET password_hash=? WHERE id=?",
+        row.password_hash,
+        row.id,
+      );
+    }
+    this.sessionPasswordHash = row.password_hash;
+    this.sessionStartedAt = this.lastActivityAt = Date.now();
     this.user = {
       id: row.id,
       username: row.username,
@@ -188,7 +254,10 @@ export class StoreService {
       let brandId: number | null = null;
       if (p.brand) {
         this.run("INSERT OR IGNORE INTO brands(name) VALUES(?)", p.brand);
-        brandId = this.one("SELECT id FROM brands WHERE name=?", p.brand).id;
+        brandId = this.one(
+          "SELECT id FROM brands WHERE name=? COLLATE NOCASE",
+          p.brand,
+        ).id;
       }
       const values = [
         p.name,
@@ -204,8 +273,21 @@ export class StoreService {
       ];
       let productId = p.id;
       if (productId) {
-        if (!this.one("SELECT id FROM products WHERE id=?", productId))
-          throw new Error("Product not found.");
+        const existing = this.one(
+          "SELECT unit_id FROM products WHERE id=?",
+          productId,
+        );
+        if (!existing) throw new Error("Product not found.");
+        if (
+          existing.unit_id !== p.unit_id &&
+          this.one(
+            "SELECT 1 FROM product_batches WHERE product_id=? LIMIT 1",
+            productId,
+          )
+        )
+          throw new Error(
+            "A product with stock history must keep its selling unit. Create a separate product for a different unit.",
+          );
         this.run(
           "UPDATE products SET name=?,category_id=?,brand_id=?,unit_id=?,purchase_price=?,selling_price=?,min_stock=?,expiry_tracking=?,description=?,active=? WHERE id=?",
           ...values,
@@ -524,7 +606,7 @@ export class StoreService {
   }
   saleDetail(id: number): Row {
     const sale = this.one(
-      "SELECT s.*,u.name AS cashier,c.name AS customer FROM sales s JOIN users u ON u.id=s.user_id LEFT JOIN customers c ON c.id=s.customer_id WHERE s.id=?",
+      "SELECT s.*,u.name AS cashier,u.username AS cashier_username,c.name AS customer FROM sales s JOIN users u ON u.id=s.user_id LEFT JOIN customers c ON c.id=s.customer_id WHERE s.id=?",
       id,
     );
     if (!sale) throw new Error("Invoice not found.");
@@ -706,6 +788,8 @@ export class StoreService {
       ).total,
       expenses,
       products: products.filter((p) => p.active).length,
+      stocked_products: products.filter((p) => p.active && p.sellable_stock > 0)
+        .length,
       customers: this.one("SELECT COUNT(*) AS n FROM customers").n,
       suppliers: this.one("SELECT COUNT(*) AS n FROM suppliers").n,
       lowStock: products
@@ -726,8 +810,15 @@ export class StoreService {
         )
         .map(({ unit_cost, cost_remaining, ...batch }) => batch),
       recent: this.all(
-        "SELECT s.id,s.invoice,s.created_at,s.total,s.paid,s.payment_method,u.name AS cashier FROM sales s JOIN users u ON u.id=s.user_id ORDER BY s.id DESC LIMIT 6",
+        "SELECT s.id,s.invoice,s.created_at,s.total,s.paid,s.payment_method,u.name AS cashier,u.username AS cashier_username FROM sales s JOIN users u ON u.id=s.user_id ORDER BY s.id DESC LIMIT 6",
       ),
+      cashier_activity: this.all(`WITH events AS (
+        SELECT user_id,1 AS bills,total AS amount FROM sales WHERE date(created_at)=date('now','localtime')
+        UNION ALL SELECT s.user_id,0,-r.total FROM sale_returns r JOIN sales s ON s.id=r.sale_id WHERE date(r.created_at)=date('now','localtime')
+        ) SELECT u.id AS user_id,u.name,u.username,u.active,
+        COALESCE(SUM(e.bills),0) AS sale_count,COALESCE(SUM(e.amount),0) AS sales
+        FROM users u JOIN roles r ON r.id=u.role_id LEFT JOIN events e ON e.user_id=u.id
+        WHERE r.name='cashier' GROUP BY u.id ORDER BY u.active DESC,u.name,u.username`),
       chart: this.all(
         "SELECT date(created_at) AS date,SUM(amount) AS sales FROM (SELECT created_at,total AS amount FROM sales UNION ALL SELECT created_at,-total FROM sale_returns) WHERE created_at>=date('now','localtime','-29 days') GROUP BY date(created_at) ORDER BY date",
       ),
@@ -754,10 +845,10 @@ export class StoreService {
     const p = z
       .object({
         administrator_password: z.string().min(1).max(200),
-        privacy_password: z.string().min(10).max(200),
+        privacy_password: V.newPassword,
       })
       .parse(payload);
-    const key = `privacy-setup:${this.user!.id}`;
+    const key = `account:${this.user!.id}`;
     const attempt = this.failures.get(key);
     if (attempt && attempt.until > Date.now())
       throw new Error("Too many attempts. Try again in a minute.");
@@ -794,7 +885,7 @@ export class StoreService {
     const attempt = this.failures.get(key);
     if (attempt && attempt.until > Date.now())
       throw new Error("Too many attempts. Try again in a minute.");
-    const passwordHash = this.financePasswordHash();
+    let passwordHash = this.financePasswordHash();
     if (!passwordHash) throw new Error("Set your privacy password first.");
     if (!verifyPassword(p.password, passwordHash)) {
       const count = (attempt?.count || 0) + 1;
@@ -806,6 +897,13 @@ export class StoreService {
       throw new Error("Privacy password is incorrect.");
     }
     this.failures.delete(key);
+    if (needsPasswordUpgrade(passwordHash)) {
+      passwordHash = hashPassword(p.password);
+      this.run(
+        "UPDATE settings SET value=? WHERE key='finance_password_hash'",
+        JSON.stringify(passwordHash),
+      );
+    }
     const access = {
       token: randomBytes(32).toString("base64url"),
       userId: this.user!.id,
@@ -1244,7 +1342,7 @@ export class StoreService {
             ? "e.product_name"
             : p.type === "category-sales"
               ? "c.name"
-              : "u.name";
+              : "u.name || ' (@' || u.username || ')'";
         return this.all(
           `WITH events AS (
              SELECT i.product_id,i.product_name,s.user_id,i.quantity,i.total AS revenue,i.cost FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE date(s.created_at) BETWEEN ? AND ?
@@ -1289,7 +1387,7 @@ export class StoreService {
     if (action === "status") return this.status();
     if (action === "setup") return this.setup(payload);
     if (action === "login") return this.login(payload);
-    this.requireUser();
+    this.requireOperation(action);
     switch (action) {
       case "finance.status":
         return this.financeStatus();
@@ -1327,8 +1425,13 @@ export class StoreService {
       }
       case "logout":
         this.audit("logout", {});
-        this.financeAccess = null;
-        this.user = null;
+        this.lockSession("logout");
+        return;
+      case "session.touch":
+        this.lastActivityAt = Date.now();
+        return;
+      case "session.lock":
+        this.lockSession();
         return;
       case "catalog":
         return {
@@ -1341,6 +1444,9 @@ export class StoreService {
           units: this.all("SELECT * FROM units"),
           customers: this.all(
             "SELECT id,name,phone FROM customers ORDER BY name",
+          ),
+          register_open: !!this.one(
+            "SELECT id FROM cash_sessions WHERE closed_at IS NULL",
           ),
           settings: Object.fromEntries(
             Object.entries(this.settings()).filter(
@@ -1379,7 +1485,7 @@ export class StoreService {
         return this.completePurchase(payload);
       case "sales": {
         const rows = this.all(
-          "SELECT s.*,u.name AS cashier,c.name AS customer FROM sales s JOIN users u ON u.id=s.user_id LEFT JOIN customers c ON c.id=s.customer_id " +
+          "SELECT s.*,u.name AS cashier,u.username AS cashier_username,c.name AS customer FROM sales s JOIN users u ON u.id=s.user_id LEFT JOIN customers c ON c.id=s.customer_id " +
             (this.user!.role === "admin" ? "" : "WHERE s.user_id=? ") +
             "ORDER BY s.id DESC",
           ...(this.user!.role === "admin" ? [] : [this.user!.id]),
@@ -1409,7 +1515,7 @@ export class StoreService {
             p,
           ),
           items: this.all(
-            "SELECT i.*,p.name AS product,b.batch_number,b.expiry_date FROM purchase_items i JOIN products p ON p.id=i.product_id JOIN product_batches b ON b.id=i.batch_id WHERE i.purchase_id=?",
+            "SELECT i.*,p.name AS product,u.name AS unit,b.batch_number,b.expiry_date FROM purchase_items i JOIN products p ON p.id=i.product_id JOIN units u ON u.id=p.unit_id JOIN product_batches b ON b.id=i.batch_id WHERE i.purchase_id=?",
             p,
           ),
         };
@@ -1661,6 +1767,8 @@ export class StoreService {
       case "cash.open": {
         const p = z.object({ opening: V.money }).parse(payload);
         return this.db.transaction(() => {
+          if (this.one("SELECT id FROM cash_sessions WHERE closed_at IS NULL"))
+            throw new Error("The cash register is already open.");
           this.run(
             "INSERT INTO cash_sessions(user_id,opening) VALUES(?,?)",
             this.user!.id,
@@ -1700,7 +1808,18 @@ export class StoreService {
         return this.all(
           "SELECT * FROM held_sales WHERE user_id=? ORDER BY id DESC",
           this.user!.id,
-        ).map((r) => ({ ...r, data: JSON.parse(r.data) }));
+        ).map((r) => ({
+          ...r,
+          data: {
+            customer_id: r.customer_id,
+            discount: r.discount,
+            pay_later: !!r.pay_later,
+            items: this.all(
+              "SELECT product_id,quantity,unit_price,discount FROM held_sale_items WHERE held_sale_id=? ORDER BY id",
+              r.id,
+            ),
+          },
+        }));
       case "held.save": {
         const p = z
           .object({
@@ -1709,23 +1828,49 @@ export class StoreService {
             items: V.sale.shape.items,
             discount: V.money,
             customer_id: V.id.nullable(),
+            pay_later: z.boolean().default(false),
           })
           .parse(payload);
         return this.db.transaction(() => {
-          if (p.id)
+          let heldId = p.id;
+          if (heldId) {
+            if (
+              !this.run(
+                "UPDATE held_sales SET label=?,customer_id=?,discount=?,pay_later=? WHERE id=? AND user_id=?",
+                p.label,
+                p.customer_id,
+                p.discount,
+                Number(p.pay_later),
+                heldId,
+                this.user!.id,
+              ).changes
+            )
+              throw new Error(
+                "Held bill is unavailable or belongs to another cashier.",
+              );
             this.run(
-              "UPDATE held_sales SET label=?,data=? WHERE id=? AND user_id=?",
-              p.label,
-              JSON.stringify(p),
-              p.id,
-              this.user!.id,
+              "DELETE FROM held_sale_items WHERE held_sale_id=?",
+              heldId,
             );
-          else
+          } else
+            heldId = Number(
+              this.run(
+                "INSERT INTO held_sales(label,user_id,customer_id,discount,pay_later) VALUES(?,?,?,?,?)",
+                p.label,
+                this.user!.id,
+                p.customer_id,
+                p.discount,
+                Number(p.pay_later),
+              ).lastInsertRowid,
+            );
+          for (const item of p.items)
             this.run(
-              "INSERT INTO held_sales(label,data,user_id) VALUES(?,?,?)",
-              p.label,
-              JSON.stringify(p),
-              this.user!.id,
+              "INSERT INTO held_sale_items(held_sale_id,product_id,quantity,unit_price,discount) VALUES(?,?,?,?,?)",
+              heldId,
+              item.product_id,
+              item.quantity,
+              item.unit_price,
+              item.discount,
             );
           this.audit("sale_held", { label: p.label });
         })();
@@ -1784,6 +1929,19 @@ export class StoreService {
           this.audit("settings_saved", {});
         })();
       }
+      case "devices.save": {
+        this.requireAdmin();
+        const settings = V.deviceSetup.parse(payload);
+        return this.db.transaction(() => {
+          for (const [key, value] of Object.entries(settings))
+            this.run(
+              "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+              key,
+              JSON.stringify(value),
+            );
+          this.audit("devices_configured", settings);
+        })();
+      }
       case "users":
         this.requireAdmin();
         return this.all(
@@ -1814,7 +1972,7 @@ export class StoreService {
               previous.active !== Number(p.active))
           );
         if (privilegedChange) {
-          const key = `admin-user-change:${this.user!.id}`;
+          const key = `account:${this.user!.id}`;
           const attempt = this.failures.get(key);
           if (attempt && attempt.until > Date.now())
             throw new Error("Too many attempts. Try again in a minute.");
@@ -1843,11 +2001,7 @@ export class StoreService {
         return this.db.transaction(() => {
           if (p.id === this.user!.id && (!p.active || p.role !== "admin"))
             throw new Error("You cannot disable or demote your own account.");
-          if (
-            (!p.id && p.password.length < 10) ||
-            (p.password && p.password.length < 10)
-          )
-            throw new Error("Use a password with at least 10 characters.");
+          if (!p.id || p.password) V.newPassword.parse(p.password);
           if (p.id) {
             this.run(
               "UPDATE users SET username=?,name=?,role_id=?,active=? WHERE id=?",
@@ -1857,12 +2011,15 @@ export class StoreService {
               Number(p.active),
               p.id,
             );
-            if (p.password)
+            if (p.password) {
+              const hash = hashPassword(p.password);
               this.run(
                 "UPDATE users SET password_hash=? WHERE id=?",
-                hashPassword(p.password),
+                hash,
                 p.id,
               );
+              if (p.id === this.user!.id) this.sessionPasswordHash = hash;
+            }
           } else
             this.run(
               "INSERT INTO users(username,name,password_hash,role_id,active) VALUES(?,?,?,?,?)",
@@ -1884,21 +2041,34 @@ export class StoreService {
       case "password.change": {
         const p = z
           .object({
-            current: z.string(),
-            password: z.string().min(10).max(200),
+            current: z.string().min(1).max(200),
+            password: V.newPassword,
           })
           .parse(payload);
+        const key = `account:${this.user!.id}`;
+        const attempt = this.failures.get(key);
+        if (attempt && attempt.until > Date.now())
+          throw new Error("Too many attempts. Try again later.");
         const user = this.one(
           "SELECT password_hash FROM users WHERE id=?",
           this.user!.id,
         );
-        if (!verifyPassword(p.current, user.password_hash))
+        if (!verifyPassword(p.current, user.password_hash)) {
+          this.failures.set(key, {
+            count: (attempt?.count || 0) + 1,
+            until: 0,
+          });
+          this.audit("password_change_failed", {});
           throw new Error("Current password is incorrect.");
+        }
+        this.failures.delete(key);
+        const passwordHash = hashPassword(p.password);
         this.run(
           "UPDATE users SET password_hash=? WHERE id=?",
-          hashPassword(p.password),
+          passwordHash,
           this.user!.id,
         );
+        this.sessionPasswordHash = passwordHash;
         this.audit("password_changed", {});
         this.financeAccess = null;
         return;

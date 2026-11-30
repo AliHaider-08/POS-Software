@@ -1,4 +1,5 @@
 import { build } from "esbuild";
+import { copyFile } from "node:fs/promises";
 await build({
   entryPoints: ["electron/main.ts"],
   outfile: "dist-electron/main.cjs",
@@ -15,3 +16,4 @@ await build({
   format: "cjs",
   external: ["electron"],
 });
+await copyFile("src/Images/LogoSaleem.png", "dist-electron/receipt-logo.png");

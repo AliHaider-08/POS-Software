@@ -1,6 +1,10 @@
 import Database from "better-sqlite3";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { migrateSecurity } from "./security-migration";
+export const DATABASE_VERSION = 8;
 export type DB = Database.Database;
 export const schema = `
 CREATE TABLE roles(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
@@ -43,104 +47,122 @@ export function openDatabase(filename: string): DB {
   if (filename !== ":memory:")
     mkdirSync(dirname(filename), { recursive: true });
   const db = new Database(filename);
-  db.pragma("journal_mode = WAL");
-  db.pragma("foreign_keys = ON");
-  db.pragma("busy_timeout = 5000");
-  db.exec(
-    "CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
-  );
-  const current = db
-    .prepare("SELECT MAX(version) AS version FROM schema_migrations")
-    .get() as { version: number | null };
-  if ((current.version || 0) > 7) {
-    db.close();
-    throw new Error("Database belongs to a newer application version.");
-  }
-  if (!current.version)
-    db.transaction(() => {
-      db.exec(schema);
-      for (const name of [
-        "Grocery Items",
-        "Dairy Products",
-        "Sweets and Mithai",
-        "Snacks",
-        "Beverages",
-        "Frozen Foods",
-        "Bakery Products",
-        "Personal Care",
-        "Household Items",
-        "Cleaning Products",
-        "Other Products",
-      ])
-        db.prepare("INSERT INTO categories(name) VALUES(?)").run(name);
-      for (const name of [
-        "Piece",
-        "Packet",
-        "Box",
-        "Kilogram",
-        "Gram",
-        "Litre",
-        "Millilitre",
-        "Dozen",
-        "Carton",
-      ])
-        db.prepare("INSERT INTO units(name) VALUES(?)").run(name);
-      const defaults: Record<string, unknown> = {
-        business_name: "Saleem Super Store",
-        address: "",
-        phone: "",
-        currency: "PKR",
-        receipt_width: "80",
-        receipt_footer: "THANK YOU FOR SHOPPING\nVISIT AGAIN!",
-        printer: "",
-        payment_methods: ["Cash", "Bank Transfer"],
-        expiry_days: 7,
-        allow_cashier_discount: false,
-        allow_cashier_price: false,
-        allow_cashier_credit: false,
-        backup_directory: "",
-        last_backup: "",
-        date_format: "DD/MM/YYYY",
-        time_format: "24h",
-        default_payment: "Cash",
-      };
-      for (const [key, value] of Object.entries(defaults))
-        db.prepare("INSERT INTO settings VALUES(?,?)").run(
-          key,
-          JSON.stringify(value),
+  try {
+    db.pragma("journal_mode = WAL");
+    db.pragma("synchronous = FULL");
+    db.pragma("journal_size_limit = 67108864");
+    db.pragma("foreign_keys = ON");
+    db.pragma("busy_timeout = 5000");
+    db.exec(
+      "CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+    );
+    const current = db
+      .prepare("SELECT MAX(version) AS version FROM schema_migrations")
+      .get() as { version: number | null };
+    if ((current.version || 0) > DATABASE_VERSION) {
+      throw new Error(
+        `Database belongs to a newer application version (database version ${current.version}; this application supports ${DATABASE_VERSION}).\n\nInstall the latest Saleem Super Store update and open it using the updated shortcut. Your saved records are retained. Do not delete the database or change its version number.`,
+      );
+    }
+    if (
+      filename !== ":memory:" &&
+      current.version &&
+      current.version < DATABASE_VERSION
+    ) {
+      const folder = join(dirname(filename), "upgrade-backups");
+      mkdirSync(folder, { recursive: true });
+      db.prepare("VACUUM INTO ?").run(
+        join(
+          folder,
+          `before-v${current.version}-to-v${DATABASE_VERSION}-${randomUUID()}.db`,
+        ),
+      );
+    }
+    if (!current.version)
+      db.transaction(() => {
+        db.exec(schema);
+        for (const name of [
+          "Grocery Items",
+          "Dairy Products",
+          "Sweets and Mithai",
+          "Snacks",
+          "Beverages",
+          "Frozen Foods",
+          "Bakery Products",
+          "Personal Care",
+          "Household Items",
+          "Cleaning Products",
+          "Other Products",
+        ])
+          db.prepare("INSERT INTO categories(name) VALUES(?)").run(name);
+        for (const name of [
+          "Piece",
+          "Packet",
+          "Box",
+          "Kilogram",
+          "Gram",
+          "Litre",
+          "Millilitre",
+          "Dozen",
+          "Carton",
+        ])
+          db.prepare("INSERT INTO units(name) VALUES(?)").run(name);
+        const defaults: Record<string, unknown> = {
+          business_name: "Saleem Super Store",
+          address: "",
+          phone: "",
+          currency: "PKR",
+          receipt_width: "80",
+          receipt_footer: "THANK YOU FOR SHOPPING\nVISIT AGAIN!",
+          printer: "",
+          payment_methods: ["Cash", "Bank Transfer"],
+          expiry_days: 7,
+          allow_cashier_discount: false,
+          allow_cashier_price: false,
+          allow_cashier_credit: false,
+          backup_directory: "",
+          last_backup: "",
+          date_format: "DD/MM/YYYY",
+          time_format: "24h",
+          default_payment: "Cash",
+        };
+        for (const [key, value] of Object.entries(defaults))
+          db.prepare("INSERT INTO settings VALUES(?,?)").run(
+            key,
+            JSON.stringify(value),
+          );
+        db.prepare("INSERT INTO schema_migrations(version) VALUES(1)").run();
+      })();
+    if ((current.version || 0) < 2)
+      db.transaction(() => {
+        db.exec(
+          "ALTER TABLE sales ADD COLUMN received INTEGER NOT NULL DEFAULT 0; ALTER TABLE sales ADD COLUMN change_due INTEGER NOT NULL DEFAULT 0; UPDATE sales SET received=paid;",
         );
-      db.prepare("INSERT INTO schema_migrations(version) VALUES(1)").run();
-    })();
-  if ((current.version || 0) < 2)
-    db.transaction(() => {
-      db.exec(
-        "ALTER TABLE sales ADD COLUMN received INTEGER NOT NULL DEFAULT 0; ALTER TABLE sales ADD COLUMN change_due INTEGER NOT NULL DEFAULT 0; UPDATE sales SET received=paid;",
-      );
-      db.prepare("INSERT INTO settings(key,value) VALUES(?,?)").run(
-        "scanner_auto_focus",
-        "true",
-      );
-      db.prepare("INSERT INTO schema_migrations(version) VALUES(2)").run();
-    })();
-  if ((current.version || 0) < 3)
-    db.transaction(() => {
-      db.exec(`ALTER TABLE product_batches ADD COLUMN cost_remaining INTEGER NOT NULL DEFAULT 0 CHECK(cost_remaining>=0);
+        db.prepare("INSERT INTO settings(key,value) VALUES(?,?)").run(
+          "scanner_auto_focus",
+          "true",
+        );
+        db.prepare("INSERT INTO schema_migrations(version) VALUES(2)").run();
+      })();
+    if ((current.version || 0) < 3)
+      db.transaction(() => {
+        db.exec(`ALTER TABLE product_batches ADD COLUMN cost_remaining INTEGER NOT NULL DEFAULT 0 CHECK(cost_remaining>=0);
       UPDATE product_batches SET cost_remaining=ROUND(remaining*unit_cost/1000.0);
       ALTER TABLE inventory_movements ADD COLUMN cost_change INTEGER NOT NULL DEFAULT 0;
       UPDATE inventory_movements SET cost_change=ROUND(quantity*(SELECT unit_cost FROM product_batches WHERE id=batch_id)/1000.0);`);
-      db.prepare("INSERT INTO schema_migrations(version) VALUES(3)").run();
-    })();
-  if ((current.version || 0) < 4)
-    db.transaction(() => {
-      db.exec(`CREATE INDEX idx_sales_customer ON sales(customer_id,created_at);
+        db.prepare("INSERT INTO schema_migrations(version) VALUES(3)").run();
+      })();
+    if ((current.version || 0) < 4)
+      db.transaction(() => {
+        db.exec(`CREATE INDEX idx_sales_customer ON sales(customer_id,created_at);
       CREATE INDEX idx_purchases_supplier ON purchases(supplier_id,date);
       CREATE INDEX idx_returns_date ON sale_returns(created_at);
       CREATE INDEX idx_expenses_date ON expenses(date,voided);`);
-      db.prepare("INSERT INTO schema_migrations(version) VALUES(4)").run();
-    })();
-  if ((current.version || 0) < 5)
-    db.transaction(() => {
-      db.exec(`CREATE TABLE loans(
+        db.prepare("INSERT INTO schema_migrations(version) VALUES(4)").run();
+      })();
+    if ((current.version || 0) < 5)
+      db.transaction(() => {
+        db.exec(`CREATE TABLE loans(
         id INTEGER PRIMARY KEY,
         direction TEXT NOT NULL CHECK(direction IN ('given','received')),
         name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '',
@@ -160,54 +182,53 @@ export function openDatabase(filename: string): DB {
         created_at TEXT NOT NULL DEFAULT(datetime('now','localtime'))
       );
       CREATE INDEX idx_loan_repayments_loan ON loan_repayments(loan_id,date);`);
-      db.prepare("INSERT INTO schema_migrations(version) VALUES(5)").run();
-    })();
-  if ((current.version || 0) < 6)
-    db.transaction(() => {
-      // Keep product references intact while replacing the old store categories.
-      db.prepare("INSERT OR IGNORE INTO categories(name) VALUES(?)").run(
-        "Drinks",
-      );
-      const drinks = db
-        .prepare("SELECT id FROM categories WHERE name=?")
-        .get("Drinks") as { id: number };
-      const beverages = db
-        .prepare(
-          "SELECT id FROM categories WHERE lower(trim(name)) IN ('beverage','beverages')",
-        )
-        .all() as { id: number }[];
-      for (const category of beverages) {
-        db.prepare("UPDATE products SET category_id=? WHERE category_id=?").run(
-          drinks.id,
-          category.id,
-        );
-        db.prepare("DELETE FROM categories WHERE id=?").run(category.id);
-      }
-      db.prepare("UPDATE categories SET active=1 WHERE id=?").run(drinks.id);
-      const groceries = db
-        .prepare(
-          "SELECT id FROM categories WHERE lower(trim(name)) IN ('grocery','groceries','grocery items')",
-        )
-        .all() as { id: number }[];
-      if (groceries.length) {
+        db.prepare("INSERT INTO schema_migrations(version) VALUES(5)").run();
+      })();
+    if ((current.version || 0) < 6)
+      db.transaction(() => {
+        // Keep product references intact while replacing the old store categories.
         db.prepare("INSERT OR IGNORE INTO categories(name) VALUES(?)").run(
-          "Other Products",
+          "Drinks",
         );
-        const other = db
+        const drinks = db
           .prepare("SELECT id FROM categories WHERE name=?")
-          .get("Other Products") as { id: number };
-        for (const category of groceries) {
+          .get("Drinks") as { id: number };
+        const beverages = db
+          .prepare(
+            "SELECT id FROM categories WHERE lower(trim(name)) IN ('beverage','beverages')",
+          )
+          .all() as { id: number }[];
+        for (const category of beverages) {
           db.prepare(
             "UPDATE products SET category_id=? WHERE category_id=?",
-          ).run(other.id, category.id);
+          ).run(drinks.id, category.id);
           db.prepare("DELETE FROM categories WHERE id=?").run(category.id);
         }
-      }
-      db.prepare("INSERT INTO schema_migrations(version) VALUES(6)").run();
-    })();
-  if ((current.version || 0) < 7)
-    db.transaction(() => {
-      db.exec(`ALTER TABLE customers ADD COLUMN monthly_income INTEGER NOT NULL DEFAULT 0 CHECK(monthly_income>=0);
+        db.prepare("UPDATE categories SET active=1 WHERE id=?").run(drinks.id);
+        const groceries = db
+          .prepare(
+            "SELECT id FROM categories WHERE lower(trim(name)) IN ('grocery','groceries','grocery items')",
+          )
+          .all() as { id: number }[];
+        if (groceries.length) {
+          db.prepare("INSERT OR IGNORE INTO categories(name) VALUES(?)").run(
+            "Other Products",
+          );
+          const other = db
+            .prepare("SELECT id FROM categories WHERE name=?")
+            .get("Other Products") as { id: number };
+          for (const category of groceries) {
+            db.prepare(
+              "UPDATE products SET category_id=? WHERE category_id=?",
+            ).run(other.id, category.id);
+            db.prepare("DELETE FROM categories WHERE id=?").run(category.id);
+          }
+        }
+        db.prepare("INSERT INTO schema_migrations(version) VALUES(6)").run();
+      })();
+    if ((current.version || 0) < 7)
+      db.transaction(() => {
+        db.exec(`ALTER TABLE customers ADD COLUMN monthly_income INTEGER NOT NULL DEFAULT 0 CHECK(monthly_income>=0);
       ALTER TABLE customers ADD COLUMN opening_balance_date TEXT NOT NULL DEFAULT '';
       UPDATE customers SET opening_balance_date=COALESCE(
         (SELECT MIN(day) FROM (SELECT date(created_at) AS day FROM sales WHERE customer_id=customers.id
@@ -234,8 +255,25 @@ export function openDatabase(filename: string): DB {
       ALTER TABLE loan_repayments ADD COLUMN khata_collection_id INTEGER REFERENCES khata_collections(id);
       CREATE INDEX idx_customer_credit_date ON customer_credit_entries(customer_id,date);
       CREATE INDEX idx_khata_collection_date ON khata_collections(customer_id,date);`);
-      db.prepare("INSERT INTO schema_migrations(version) VALUES(7)").run();
-    })();
-  db.pragma("trusted_schema = OFF");
-  return db;
+        db.prepare("INSERT INTO schema_migrations(version) VALUES(7)").run();
+      })();
+    db.pragma("trusted_schema = OFF");
+    if ((current.version || 0) < 8)
+      db.transaction(() => {
+        migrateSecurity(db);
+        if ((db.pragma("foreign_key_check") as unknown[]).length)
+          throw new Error(
+            "Database contains invalid references. The upgrade snapshot is retained.",
+          );
+        db.prepare("INSERT INTO schema_migrations(version) VALUES(8)").run();
+      })();
+    if (db.pragma("quick_check(1)", { simple: true }) !== "ok")
+      throw new Error(
+        "Database integrity check failed. Preserve this database and restore a verified backup.",
+      );
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
 }

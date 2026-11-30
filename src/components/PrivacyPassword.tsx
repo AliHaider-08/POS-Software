@@ -64,12 +64,12 @@ export function PrivacyPasswordForm({
             aria-label="Privacy password"
             type="password"
             autoComplete="new-password"
-            minLength={10}
+            minLength={12}
             maxLength={200}
             required
           />
           <small>
-            Use at least 10 characters. This password protects your financial
+            Use at least 12 characters. This password protects your financial
             figures.
           </small>
         </label>
@@ -80,7 +80,7 @@ export function PrivacyPasswordForm({
             aria-label="Confirm privacy password"
             type="password"
             autoComplete="new-password"
-            minLength={10}
+            minLength={12}
             maxLength={200}
             required
           />

@@ -132,6 +132,108 @@ describe("phases 1–3: migrations, authentication and permissions", () => {
   });
 });
 describe("phases 4–12: catalog, billing, purchases, batches and FEFO", () => {
+  it("requires received stock before selling and keeps purchases from different companies separate", () => {
+    const milk = product(false);
+    const soap = s.dispatch("product.save", {
+      name: "Soap",
+      barcode: "SOAP-01",
+      category_id: 2,
+      unit_id: 1,
+      purchase_price: 6000,
+      selling_price: 10000,
+      min_stock: 0,
+      expiry_tracking: false,
+    });
+    expect(s.products().every((p) => p.stock === 0)).toBe(true);
+    expect(s.dashboard().stocked_products).toBe(0);
+    expect(() => sell(milk)).toThrow("Insufficient eligible stock");
+    expect(s.all("SELECT * FROM sales")).toHaveLength(0);
+    expect(s.all("SELECT * FROM inventory_movements")).toHaveLength(0);
+    const dairy = s.dispatch("supplier.save", {
+      name: "First supplier company",
+    });
+    const wholesale = s.dispatch("supplier.save", {
+      name: "Second supplier company",
+    });
+    const purchase = {
+      supplier_id: dairy,
+      date: iso(),
+      paid: 20000,
+      payment_method: "Cash",
+      reference: "COMPANY-A-101",
+      items: [
+        {
+          product_id: milk,
+          quantity: 4000,
+          unit_cost: 15000,
+          batch_number: "A-MILK",
+          expiry_date: null,
+        },
+        {
+          product_id: soap,
+          quantity: 10000,
+          unit_cost: 6000,
+          batch_number: "A-SOAP",
+          expiry_date: null,
+        },
+      ],
+      request_id: randomUUID(),
+    };
+    const id = s.dispatch("purchase.complete", purchase);
+    expect(s.dispatch("purchase.complete", purchase)).toBe(id);
+    receive(milk, wholesale, 3000, 17000, null);
+    const detail = s.dispatch("purchase.detail", id);
+    expect(detail).toMatchObject({
+      supplier: "First supplier company",
+      total: 120000,
+      paid: 20000,
+    });
+    expect(detail.items.map((i: Row) => i.product)).toEqual(["Milk", "Soap"]);
+    expect(detail.items.every((i: Row) => typeof i.unit === "string")).toBe(
+      true,
+    );
+    expect(
+      s
+        .batches()
+        .filter((b) => b.product_id === milk)
+        .map((b) => b.supplier_id),
+    ).toEqual([dairy, wholesale]);
+    expect(s.dashboard().stocked_products).toBe(2);
+    const sale = s.dispatch("sale.complete", {
+      items: [
+        { product_id: milk, quantity: 5000, unit_price: 20000 },
+        { product_id: soap, quantity: 2000, unit_price: 10000 },
+      ],
+      received: 120000,
+      payment_method: "Cash",
+      request_id: randomUUID(),
+    });
+    expect(sale).toMatchObject({ total: 120000, paid: 120000, cost: 89000 });
+    expect(s.products().find((p) => p.id === milk)?.sellable_stock).toBe(2000);
+    expect(s.products().find((p) => p.id === soap)?.sellable_stock).toBe(8000);
+    expect(
+      s.one("SELECT balance FROM suppliers WHERE id=?", dairy).balance,
+    ).toBe(100000);
+    expect(
+      s.one("SELECT balance FROM suppliers WHERE id=?", wholesale).balance,
+    ).toBe(51000);
+    expect(s.cashStatus().available).toBe(10100000);
+    expect(s.all("SELECT * FROM inventory_movements")).toHaveLength(6);
+    expect(() =>
+      s.dispatch("sale.complete", {
+        items: [
+          { product_id: soap, quantity: 1000, unit_price: 10000 },
+          { product_id: milk, quantity: 3000, unit_price: 20000 },
+        ],
+        received: 70000,
+        payment_method: "Cash",
+        request_id: randomUUID(),
+      }),
+    ).toThrow("Insufficient eligible stock");
+    expect(s.all("SELECT * FROM sales")).toHaveLength(1);
+    expect(s.products().find((p) => p.id === soap)?.sellable_stock).toBe(8000);
+    expect(s.all("SELECT * FROM inventory_movements")).toHaveLength(6);
+  });
   it("preserves unique barcodes and rejects invalid product edits atomically", () => {
     const p = product();
     expect(s.products()[0].barcode).toBe("8961000012345");

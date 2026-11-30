@@ -25,6 +25,7 @@ import {
 import { api, Field, Form, State, Toast, useApp } from "./lib";
 import storeLogo from "./Images/LogoSaleem.png";
 import DigitalClock from "./components/DigitalClock";
+import SessionGuard from "./components/SessionGuard";
 import Dashboard from "./pages/Dashboard";
 import POS from "./pages/POS";
 import { Products, Categories, Parties } from "./pages/Catalog";
@@ -185,7 +186,7 @@ export default function App() {
                   required
                   help={
                     !initialized
-                      ? "Use at least 10 characters. There is no default password."
+                      ? "Use a password or passphrase with at least 12 characters. There is no default password."
                       : undefined
                   }
                 />
@@ -195,14 +196,26 @@ export default function App() {
                 Works entirely offline. Your data stays here.
               </div>
             </div>
-            <div className="auth-copyright">
-              Saleem Super Store · Store Management System
-            </div>
+            <footer className="auth-copyright">
+              <span>Saleem Super Store · Store Management System</span>
+              <span className="auth-developer">
+                Developed by <strong>Devzone System</strong>
+              </span>
+            </footer>
           </section>
         </main>
         <Toast />
       </>
     );
+  const activePage = user.role === "cashier" ? "POS / New Sale" : page;
+  const navigation = groups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter(
+        ([name]) => user.role === "admin" || name === "POS / New Sale",
+      ),
+    }))
+    .filter((group) => group.items.length > 0);
   const pages: Record<string, ReactNode> = {
     Dashboard: <Dashboard />,
     "POS / New Sale": <POS />,
@@ -220,6 +233,7 @@ export default function App() {
   };
   return (
     <div className={`app ${collapsed ? "collapsed" : ""}`}>
+      <SessionGuard />
       <aside className="sidebar">
         <div className="brand brand-image">
           <img
@@ -229,34 +243,23 @@ export default function App() {
           />
         </div>
         <nav>
-          {groups.map((group) => (
+          {navigation.map((group) => (
             <div className="nav-group" key={group.label}>
               <h4>{group.label}</h4>
-              {group.items
-                .filter(
-                  ([name]) =>
-                    user.role === "admin" ||
-                    [
-                      "POS / New Sale",
-                      "Sales History",
-                      "Expenses & Cash",
-                      "Settings",
-                    ].includes(name),
-                )
-                .map(([name, Icon]) => (
-                  <button
-                    title={name}
-                    key={name}
-                    className={page === name ? "active" : ""}
-                    onClick={() => navigate(name)}
-                  >
-                    <Icon size={19} />
-                    <span>{name}</span>
-                    {page === name && (
-                      <ChevronRight className="nav-chevron" size={15} />
-                    )}
-                  </button>
-                ))}
+              {group.items.map(([name, Icon]) => (
+                <button
+                  title={name}
+                  key={name}
+                  className={activePage === name ? "active" : ""}
+                  onClick={() => navigate(name)}
+                >
+                  <Icon size={19} />
+                  <span>{name}</span>
+                  {activePage === name && (
+                    <ChevronRight className="nav-chevron" size={15} />
+                  )}
+                </button>
+              ))}
             </div>
           ))}
         </nav>
@@ -309,7 +312,7 @@ export default function App() {
             </button>
             <span>Workspace</span>
             <ChevronRight size={14} />
-            <b>{page}</b>
+            <b>{activePage}</b>
           </div>
           <div className="topbar-right">
             <span className="offline">
@@ -317,6 +320,22 @@ export default function App() {
               Offline ready
             </span>
             <DigitalClock />
+            <button
+              className="icon-btn"
+              aria-label="Lock workspace"
+              title="Lock workspace"
+              onClick={async () => {
+                try {
+                  await api("session.lock");
+                } catch {
+                  // An already expired session is also returned to sign-in.
+                } finally {
+                  setUser(null);
+                }
+              }}
+            >
+              <LockKeyhole size={20} />
+            </button>
             <button
               className="icon-btn"
               aria-label="Help"
@@ -332,13 +351,21 @@ export default function App() {
             <div className="info-banner">
               <CircleHelp size={20} />
               <div>
-                <b>Getting started</b>
+                <b>
+                  {user.role === "cashier" ? "Cashier POS" : "Getting started"}
+                </b>
                 <p>
-                  Open a cash register in Expenses & Cash, add products and
-                  suppliers, then receive stock in Inventory & Expiry. Track
-                  money lent and borrowed in Udhar / Loans. Use POS to scan a
-                  barcode and press Enter. Configure an external backup drive in
-                  Backup & Restore.
+                  {user.role === "cashier" ? (
+                    "Scan or search for products, check quantities, enter payment and complete the sale. Use Open register in POS and enter the starting cash before taking cash payments. Your products and stock are managed by the administrator. Discounts, price changes and khata sales follow the administrator's permissions."
+                  ) : (
+                    <>
+                      Open a cash register in POS or Expenses & Cash, add
+                      products and suppliers, then receive stock in Inventory &
+                      Expiry. Track money lent and borrowed in Udhar / Loans.
+                      Use POS to scan a barcode and press Enter. Configure an
+                      external backup drive in Backup & Restore.
+                    </>
+                  )}
                 </p>
               </div>
               <button className="btn" onClick={() => setHelp(false)}>
@@ -346,7 +373,7 @@ export default function App() {
               </button>
             </div>
           )}
-          {pages[page]}
+          {pages[activePage]}
         </div>
         <footer className="app-footer">
           <span>Saleem Super Store</span>

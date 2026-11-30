@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { openDatabase } from "../electron/database";
+import { DATABASE_VERSION, openDatabase } from "../electron/database";
 import { StoreService } from "../electron/service";
 import {
   createBackup,
@@ -40,7 +40,7 @@ function removeKhataSchema() {
     ALTER TABLE customers DROP COLUMN monthly_income;
     ALTER TABLE customers DROP COLUMN opening_balance_date;
     DROP TABLE customer_credit_entries; DROP TABLE khata_collections;
-    DELETE FROM schema_migrations WHERE version=7;`);
+    DELETE FROM schema_migrations WHERE version>=7;`);
 }
 describe("phases 18–20: backups, restart, exports and receipts", () => {
   it("migrates a version-6 backup with existing balances, payments and loans", async () => {
@@ -250,7 +250,7 @@ describe("phases 18–20: backups, restart, exports and receipts", () => {
     expect(s.dispatch("loans")).toEqual([]);
     expect(
       s.one("SELECT MAX(version) AS version FROM schema_migrations").version,
-    ).toBe(7);
+    ).toBe(DATABASE_VERSION);
   });
   it("preserves loans and repayment history through restart and backup restore", async () => {
     const id = s.dispatch("loan.create", {
@@ -313,7 +313,7 @@ describe("phases 18–20: backups, restart, exports and receipts", () => {
     expect(s.dispatch("finance.status")).toEqual({ configured: false });
     expect(
       s.one("SELECT MAX(version) AS version FROM schema_migrations").version,
-    ).toBe(7);
+    ).toBe(DATABASE_VERSION);
     expect(s.db.pragma("integrity_check", { simple: true })).toBe("ok");
   });
   it("backs up live WAL records using SQLite backup and validates the snapshot", async () => {
@@ -361,7 +361,9 @@ describe("phases 18–20: backups, restart, exports and receipts", () => {
     expect(s.user).toBeNull();
     s.dispatch("login", { username: "owner", password: "owner-password" });
     expect(s.dispatch("suppliers")[0].balance).toBe(12345);
-    expect(s.one("SELECT COUNT(*) AS n FROM schema_migrations").n).toBe(7);
+    expect(s.one("SELECT COUNT(*) AS n FROM schema_migrations").n).toBe(
+      DATABASE_VERSION,
+    );
     expect(s.dispatch("finance.status")).toEqual({ configured: true });
     expect(() =>
       s.dispatch("finance.summary", {
@@ -429,6 +431,49 @@ describe("phases 18–20: backups, restart, exports and receipts", () => {
     expect(html).not.toContain("[Business Address]");
     expect(html).toContain("125.00");
     expect(html).toContain("5.00");
+    expect(html).toContain('--receipt-logo: url("data:image/png;base64,');
+    expect(html).toContain('class="receipt-logo" role="img"');
+    expect(html).toContain('class="receipt-watermark"');
     expect(escapeHTML('"<>&')).toBe("&quot;&lt;&gt;&amp;");
+  });
+  it("uses a configured receipt logo and identifies full and partial khata payments", () => {
+    const logo = "data:image/png;base64,custom-store-logo";
+    const sale = {
+      settings: { ...s.settings(), logo_data: logo, receipt_width: "58" },
+      invoice: "SAL-KHATA",
+      created_at: "2026-11-30 11:19:00",
+      cashier: "Owner",
+      customer: "Customer & family",
+      items: [
+        {
+          product_name: "Lays",
+          quantity: 7000,
+          unit_price: 5000,
+          discount: 0,
+          total: 35000,
+        },
+      ],
+      total: 35000,
+      paid: 0,
+      payment_method: "Cash",
+    };
+    const unpaid = receiptHTML(sale);
+    expect(unpaid.match(new RegExp(logo, "g"))).toHaveLength(1);
+    expect(unpaid).toContain("Customer &amp; family");
+    expect(unpaid).toContain("<strong>Pay later / Khata</strong>");
+    expect(unpaid).toContain("<strong>350.00</strong>");
+    const partial = receiptHTML({ ...sale, paid: 10000, received: 10000 });
+    expect(partial).toContain("Cash + Khata");
+    expect(partial).toContain("<strong>250.00</strong>");
+    const cash = receiptHTML({
+      ...sale,
+      paid: 35000,
+      received: 50000,
+      change_due: 15000,
+    });
+    expect(cash).not.toContain('class="total-row khata"');
+    expect(cash).toContain("<span>Paid</span><span>350.00</span>");
+    expect(cash).toContain("<span>Amount received</span><span>500.00</span>");
+    expect(cash).toContain("<span>Change</span><span>150.00</span>");
   });
 });

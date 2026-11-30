@@ -15,10 +15,12 @@ import {
   RotateCcw,
   Users,
   ReceiptText,
+  BookOpen,
   Keyboard,
 } from "lucide-react";
 import { create } from "zustand";
 import type { Row } from "../../shared/types";
+import { isScanTerminator } from "../../shared/devices";
 import {
   api,
   Badge,
@@ -29,6 +31,7 @@ import {
   Modal,
   money,
   PageHeading,
+  paisa,
   perform,
   qty,
   State,
@@ -46,6 +49,7 @@ type CartState = {
   items: CartLine[];
   discount: number;
   customer_id: number | null;
+  pay_later: boolean;
   held_id?: number;
   request_id: string;
   set: (p: Partial<CartState>) => void;
@@ -56,6 +60,7 @@ const useCart = create<CartState>((set) => ({
   items: [],
   discount: 0,
   customer_id: null,
+  pay_later: false,
   request_id: crypto.randomUUID(),
   set: (p) => set(p),
   clear: () =>
@@ -63,6 +68,7 @@ const useCart = create<CartState>((set) => ({
       items: [],
       discount: 0,
       customer_id: null,
+      pay_later: false,
       held_id: undefined,
       request_id: crypto.randomUUID(),
     }),
@@ -84,7 +90,11 @@ export function beginCustomerSale(customerId: number) {
     return;
   }
   if (cart.owner_id !== user?.id) cart.clear();
-  cart.set({ owner_id: user?.id ?? null, customer_id: customerId });
+  cart.set({
+    owner_id: user?.id ?? null,
+    customer_id: customerId,
+    pay_later: true,
+  });
   useApp.getState().navigate("POS / New Sale");
 }
 export default function POS() {
@@ -97,6 +107,7 @@ export default function POS() {
   const [received, setReceived] = useState("");
   const [method, setMethod] = useState("Cash");
   const [busy, setBusy] = useState(false);
+  const [openRegister, setOpenRegister] = useState(false);
   const [held, setHeld] = useState<Row[] | null>(null);
   const [hold, setHold] = useState(false);
   const [cancel, setCancel] = useState(false);
@@ -112,8 +123,9 @@ export default function POS() {
   const billLines = useRef<HTMLDivElement>(null);
   const scannedLine = useRef<HTMLDivElement>(null);
   const paymentInput = useRef<HTMLInputElement>(null);
+  const customerInput = useRef<HTMLSelectElement>(null);
   const checkoutLock = useRef(false);
-  const modalOpen = !!(held || hold || cancel || completed);
+  const modalOpen = !!(held || hold || cancel || completed || openRegister);
   useEffect(() => {
     if (user && cart.owner_id !== user.id) {
       cart.clear();
@@ -134,20 +146,31 @@ export default function POS() {
     0,
   );
   const total = Math.max(0, subtotal - cart.discount);
-  const paid = Math.round(Number(received || 0) * 100);
+  const paid = cart.pay_later ? 0 : Math.round(Number(received || 0) * 100);
   const canCredit =
     user?.role === "admin" || data?.settings.allow_cashier_credit;
   const credit = Math.max(0, total - paid);
+  const registerError =
+    cart.items.length &&
+    paid > 0 &&
+    method === "Cash" &&
+    data?.register_open === false
+      ? "Open the cash register and enter the starting cash to take this payment. Your current bill will be kept."
+      : "";
+  const selectedCustomer = data?.customers.find(
+    (c: Row) => c.id === cart.customer_id,
+  );
   const paymentError =
-    cart.items.length && credit > 0
-      ? !cart.customer_id
-        ? "Enter payment, or select a customer for credit."
+    registerError ||
+    (cart.items.length && (credit > 0 || cart.pay_later)
+      ? !selectedCustomer
+        ? "Select a registered customer for Pay later / Khata, or enter full payment."
         : !canCredit
           ? "Credit sales require administrator permission."
           : ""
       : method !== "Cash" && paid > total
         ? "Noncash payment cannot exceed the bill total."
-        : "";
+        : "");
   const visibleProducts = products.filter(
     (p: Row) =>
       (!category || p.category_id === Number(category)) &&
@@ -260,11 +283,21 @@ export default function POS() {
       scan.current?.focus();
     }
   }
+  function receive(value: string) {
+    cart.set({ pay_later: false });
+    setReceived(value);
+  }
   async function checkout() {
     if (!cart.items.length || checkoutLock.current || modalOpen) return;
+    if (registerError) {
+      setOpenRegister(true);
+      return;
+    }
     if (paymentError) {
       notify(paymentError, true);
-      paymentInput.current?.focus();
+      if (!selectedCustomer && (credit > 0 || cart.pay_later))
+        customerInput.current?.focus();
+      else paymentInput.current?.focus();
       return;
     }
     checkoutLock.current = true;
@@ -301,6 +334,29 @@ export default function POS() {
           subtitle="Scan products on the left. Review the bill and take payment on the right."
           actions={
             <>
+              {typeof data?.register_open === "boolean" && (
+                <span
+                  className={`pos-register-status ${data.register_open ? "is-open" : "is-closed"}`}
+                  title={
+                    data.register_open
+                      ? "The shared cash register is open for cash payments."
+                      : "Open the register and enter the starting cash for cash payments."
+                  }
+                >
+                  <Banknote size={15} />
+                  Register {data.register_open ? "open" : "closed"}
+                </span>
+              )}
+              {data?.register_open === false && (
+                <button
+                  className="btn"
+                  disabled={busy}
+                  onClick={() => setOpenRegister(true)}
+                >
+                  <Banknote size={16} />
+                  Open register
+                </button>
+              )}
               <button
                 className="btn"
                 onClick={async () => {
@@ -357,12 +413,16 @@ export default function POS() {
                     placeholder="Scan barcode or type product name"
                     value={query}
                     autoComplete="off"
+                    maxLength={100}
                     spellCheck={false}
                     onFocus={() => setScanFocused(true)}
                     onBlur={() => setScanFocused(false)}
                     onChange={(e) => setQuery(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" && query.trim()) {
+                      if (
+                        isScanTerminator(e.key, data.settings.scanner_suffix) &&
+                        query.trim()
+                      ) {
                         e.preventDefault();
                         scanCode();
                       }
@@ -532,6 +592,7 @@ export default function POS() {
                   <label className="customer-select">
                     <Users size={17} />
                     <select
+                      ref={customerInput}
                       aria-label="Select customer"
                       value={cart.customer_id || ""}
                       onChange={(e) =>
@@ -546,6 +607,7 @@ export default function POS() {
                       {data.customers.map((c: Row) => (
                         <option key={c.id} value={c.id}>
                           {c.name}
+                          {c.phone ? ` · ${c.phone}` : ""}
                         </option>
                       ))}
                     </select>
@@ -749,9 +811,14 @@ export default function POS() {
                         {data.settings.payment_methods.map((m: string) => (
                           <button
                             key={m}
-                            aria-pressed={method === m}
-                            className={method === m ? "selected" : ""}
-                            onClick={() => setMethod(m)}
+                            aria-pressed={!cart.pay_later && method === m}
+                            className={
+                              !cart.pay_later && method === m ? "selected" : ""
+                            }
+                            onClick={() => {
+                              if (cart.pay_later) receive("");
+                              setMethod(m);
+                            }}
                           >
                             {m === "Cash" ? (
                               <Banknote size={17} />
@@ -761,6 +828,25 @@ export default function POS() {
                             {m}
                           </button>
                         ))}
+                        <button
+                          className={`pos-pay-later ${cart.pay_later ? "selected" : ""}`}
+                          aria-pressed={cart.pay_later}
+                          disabled={!canCredit}
+                          title={
+                            !canCredit
+                              ? "Credit sales require administrator permission."
+                              : "Save the full bill to the customer's khata"
+                          }
+                          onClick={() => {
+                            cart.set({ pay_later: true });
+                            setReceived("");
+                            if (!selectedCustomer)
+                              customerInput.current?.focus();
+                          }}
+                        >
+                          <BookOpen size={17} />
+                          Pay later / Khata
+                        </button>
                       </div>
                     </div>
                     <label className="received-field">
@@ -772,8 +858,8 @@ export default function POS() {
                         min="0"
                         step="0.01"
                         placeholder="0.00"
-                        value={received}
-                        onChange={(e) => setReceived(e.target.value)}
+                        value={cart.pay_later ? "0" : received}
+                        onChange={(e) => receive(e.target.value)}
                         onKeyDown={(e) => {
                           if (e.key === "Enter") {
                             e.preventDefault();
@@ -787,18 +873,19 @@ export default function POS() {
                     <div className="pos-quick-cash">
                       <button
                         disabled={!cart.items.length}
-                        onClick={() => setReceived((total / 100).toFixed(2))}
+                        onClick={() => receive((total / 100).toFixed(2))}
                       >
                         Exact amount
                       </button>
-                      {method === "Cash" &&
+                      {!cart.pay_later &&
+                        method === "Cash" &&
                         [500, 1000, 5000]
                           .filter((amount) => amount * 100 > total)
                           .map((amount) => (
                             <button
                               key={amount}
                               disabled={!cart.items.length}
-                              onClick={() => setReceived(String(amount))}
+                              onClick={() => receive(String(amount))}
                             >
                               {amount.toLocaleString("en-PK")}
                             </button>
@@ -808,9 +895,7 @@ export default function POS() {
                       className={`pos-payment-balance ${paid >= total ? "change-due" : "credit-due"}`}
                     >
                       <span>
-                        {paid >= total
-                          ? "Change to return"
-                          : "Remaining / credit"}
+                        {paid >= total ? "Change to return" : "Add to khata"}
                       </span>
                       <strong>{money(Math.abs(paid - total))}</strong>
                     </div>
@@ -818,13 +903,25 @@ export default function POS() {
                   {paymentError && (
                     <p className="pos-payment-hint">{paymentError}</p>
                   )}
+                  {!paymentError && selectedCustomer && credit > 0 && (
+                    <p className="pos-khata-hint" aria-live="polite">
+                      {money(credit)} will be added to {selectedCustomer.name}'s
+                      khata.
+                      {cart.pay_later &&
+                        " Enter any payment received now for a partial payment."}
+                    </p>
+                  )}
                   <button
                     disabled={busy || !cart.items.length}
                     className="btn primary checkout"
                     onClick={checkout}
                   >
                     <CheckCircle2 size={20} />
-                    {busy ? "Processing sale…" : "Complete sale"}
+                    {busy
+                      ? "Processing sale…"
+                      : registerError
+                        ? "Open register to continue"
+                        : "Complete sale"}
                     <kbd>F8</kbd>
                   </button>
                   <div className="cart-bottom-actions">
@@ -855,6 +952,42 @@ export default function POS() {
         </State>
       </div>
 
+      {openRegister && (
+        <Modal
+          title="Open cash register"
+          subtitle="Start taking cash payments without leaving your current bill."
+          onClose={() => setOpenRegister(false)}
+        >
+          <Form
+            submit="Open register"
+            onCancel={() => setOpenRegister(false)}
+            onSubmit={async (f) => {
+              await perform(
+                "cash.open",
+                { opening: paisa(f.get("opening")) },
+                "Cash register opened. You can now complete the sale.",
+              );
+              setOpenRegister(false);
+            }}
+          >
+            <div className="modal-body">
+              <p>
+                Count the cash already in the drawer before this sale. Enter
+                zero if the drawer is empty. This opens the shared register for
+                all cashiers.
+              </p>
+              <Field
+                label="Opening float (PKR)"
+                name="opening"
+                type="number"
+                step="0.01"
+                min="0"
+                required
+              />
+            </div>
+          </Form>
+        </Modal>
+      )}
       {cancel && (
         <Confirm
           title="Cancel current bill?"
@@ -885,6 +1018,7 @@ export default function POS() {
                   items: cart.items,
                   discount: cart.discount,
                   customer_id: cart.customer_id,
+                  pay_later: cart.pay_later,
                 },
                 "Bill held",
               );
@@ -921,6 +1055,7 @@ export default function POS() {
                     onClick={() => {
                       cart.set({
                         ...h.data,
+                        pay_later: h.data.pay_later ?? false,
                         held_id: h.id,
                         request_id: crypto.randomUUID(),
                       });
@@ -966,7 +1101,11 @@ export default function POS() {
               <CheckCircle2 size={42} />
             </span>
             <h2>{money(completed.total)}</h2>
-            <p>Payment saved and stock updated.</p>
+            <p>
+              {completed.total > completed.paid
+                ? `${money(completed.total - completed.paid)} added to ${completed.customer}'s khata. Stock updated.`
+                : "Payment saved and stock updated."}
+            </p>
             <div className="receipt-summary">
               <div>
                 <span>Paid</span>
@@ -977,44 +1116,46 @@ export default function POS() {
                 <b>{money(completed.change)}</b>
               </div>
               <div>
-                <span>Credit balance</span>
+                <span>Added to khata</span>
                 <b>{money(completed.total - completed.paid)}</b>
               </div>
             </div>
-            <button
-              className="btn primary"
-              onClick={() =>
-                perform(
-                  "receipt.print",
-                  { id: completed.id, change: completed.change },
-                  "Receipt sent to printer",
-                ).catch(() => {})
-              }
-            >
-              <Printer size={18} />
-              Print receipt
-            </button>
-            <button
-              className="btn"
-              onClick={() =>
-                perform(
-                  "receipt.pdf",
-                  completed.id,
-                  "Receipt saved as PDF",
-                ).catch(() => {})
-              }
-            >
-              Save PDF
-            </button>
-            <button
-              className="text-btn"
-              onClick={() => {
-                setCompleted(null);
-                scan.current?.focus();
-              }}
-            >
-              Start next sale
-            </button>
+            <div className="sale-receipt-actions">
+              <button
+                className="btn primary"
+                onClick={() =>
+                  perform(
+                    "receipt.print",
+                    { id: completed.id, change: completed.change },
+                    "Receipt sent to printer",
+                  ).catch(() => {})
+                }
+              >
+                <Printer size={18} />
+                Print receipt
+              </button>
+              <button
+                className="btn"
+                onClick={() =>
+                  perform(
+                    "receipt.pdf",
+                    completed.id,
+                    "Receipt saved as PDF",
+                  ).catch(() => {})
+                }
+              >
+                Save PDF
+              </button>
+              <button
+                className="btn"
+                onClick={() => {
+                  setCompleted(null);
+                  scan.current?.focus();
+                }}
+              >
+                Done
+              </button>
+            </div>
           </div>
         </Modal>
       )}

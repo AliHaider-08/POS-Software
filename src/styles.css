@@ -876,6 +876,94 @@ code {
   font-size: 13px;
   color: #73374a;
 }
+.stock-workflow {
+  padding: 20px;
+}
+.stock-workflow-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 18px;
+}
+.stock-workflow-heading h2 {
+  margin: 0 0 6px;
+  font-size: 16px;
+  color: #593b49;
+}
+.stock-workflow-heading p,
+.stock-workflow-note {
+  font-size: 12px;
+  color: #806a77;
+  line-height: 1.5;
+}
+.stock-workflow-heading .btn {
+  flex-shrink: 0;
+}
+.stock-workflow ol {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  list-style: none;
+  padding: 0;
+  margin: 20px 0 0;
+}
+.stock-workflow li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.stock-workflow li > span {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border: 1px solid #e5d8e0;
+  border-radius: 50%;
+  font-size: 12px;
+  color: #806a77;
+}
+.stock-workflow li.done > span {
+  background: #f4e7ed;
+  border-color: #c799ad;
+  color: #702638;
+}
+.stock-workflow li b {
+  display: block;
+  font-size: 12px;
+  margin: 3px 0 5px;
+}
+.stock-workflow li small {
+  display: block;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #806a77;
+}
+.stock-workflow-note {
+  border-top: 1px solid #eee5e9;
+  padding-top: 12px;
+  margin-top: 16px;
+}
+.purchase-unit {
+  display: block;
+  margin-top: 5px;
+  color: #806a77;
+  font-size: 11px;
+}
+@media (max-width: 1150px) {
+  .stock-workflow ol {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 700px) {
+  .stock-workflow-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .stock-workflow ol {
+    grid-template-columns: 1fr;
+  }
+}
 .setup-banner p {
   font-size: 11px;
   color: #a07888;
@@ -1860,13 +1948,13 @@ td .icon-btn {
   color: #b294a5;
   margin-top: 8px;
 }
-.sale-success .btn {
-  margin: 10px 5px;
-}
-.sale-success > .text-btn {
+.sale-receipt-actions {
   display: flex;
-  width: 100%;
-  margin-top: 15px;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 25px;
 }
 .receipt-summary {
   margin: 20px;
@@ -1949,6 +2037,7 @@ td .icon-btn {
   align-items: center;
   justify-content: center;
   flex-direction: column;
+  gap: 40px;
   position: relative;
   padding: 50px;
   background: #fcfafb;
@@ -2007,10 +2096,30 @@ td .icon-btn {
   margin-top: 30px;
 }
 .auth-copyright {
-  position: absolute;
-  bottom: 30px;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 7px;
+  width: min(100%, 390px);
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+  text-align: center;
   font-size: 10px;
-  color: #baa2b0;
+  line-height: 1.6;
+  color: #8d7884;
+}
+.auth-developer {
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.auth-developer strong {
+  color: var(--primary);
+  font-weight: 650;
 }
 .collapsed {
   grid-template-columns: 76px minmax(0, 1fr);
@@ -2582,6 +2691,41 @@ table td {
   }
 }
 
+.device-setup {
+  display: grid;
+  gap: 16px;
+}
+.device-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid #d4e6dd;
+  background: #f1f8f4;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.device-status svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.device-status p {
+  margin: 4px 0 0;
+  line-height: 1.55;
+}
+.device-warning {
+  background: #fff8eb;
+  border-color: #ead8ac;
+}
+.device-setup .settings-block {
+  display: grid;
+  gap: 14px;
+}
+.device-setup .settings-block > p {
+  margin: 0;
+  line-height: 1.6;
+}
+
 /* Checkout keeps the scanner, bill, and payment controls within the window. */
 .main:has(.pos-workspace) {
   height: 100dvh;
@@ -2625,6 +2769,29 @@ table td {
   gap: 7px;
   color: #70606a;
   font-size: 13px;
+}
+.pos-register-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  border: 1px solid #d6e4db;
+  border-radius: 6px;
+  font-size: 11px;
+  color: #39775c;
+  background: #f5faf7;
+  white-space: nowrap;
+}
+.pos-register-status.is-closed {
+  border-color: #ecddc4;
+  color: #986b24;
+  background: #fdf9f1;
+}
+.account-username {
+  display: block;
+  margin-top: 4px;
+  color: #8c7984;
+  font-size: 11px;
 }
 .pos-layout {
   display: grid;
@@ -3150,6 +3317,9 @@ table td {
   background: #f5e9ef;
   color: #702638;
 }
+.payment-options .pos-pay-later {
+  flex-basis: 100%;
+}
 .received-field {
   display: block;
   min-width: 0;
@@ -3211,6 +3381,12 @@ table td {
   color: #9a7028;
   font-size: 11px;
   margin-bottom: 8px;
+}
+.pos-khata-hint {
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #702638;
 }
 .checkout {
   width: 100%;
@@ -3299,6 +3475,27 @@ table td {
   }
   .pos-product-price strong {
     font-size: 13px;
+  }
+}
+@media (max-height: 800px) and (min-width: 901px) {
+  .pos-bill-heading {
+    padding-top: 7px;
+    padding-bottom: 7px;
+  }
+  .pos-bill-tools {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+  .payment-options button {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+  .pos-payment-grid {
+    margin-top: 6px;
+  }
+  .pos-payment-method > label,
+  .received-field > span {
+    margin-bottom: 4px;
   }
 }
 @media (max-height: 700px) and (min-width: 901px) {

@@ -3,7 +3,9 @@ import Database from "better-sqlite3";
 import PDFDocument from "pdfkit";
 import {
   createWriteStream,
+  existsSync,
   mkdirSync,
+  readFileSync,
   renameSync,
   realpathSync,
   statSync,
@@ -11,7 +13,7 @@ import {
 import { basename, dirname, join, parse, resolve } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { openDatabase } from "./database";
+import { DATABASE_VERSION, openDatabase } from "./database";
 import type { StoreService } from "./service";
 import type { Row } from "../shared/types";
 export const execFileAsync = promisify(execFile);
@@ -21,6 +23,8 @@ export function validateBackup(filename: string) {
     throw new Error("Backup is too large.");
   const db = new Database(filename, { readonly: true, fileMustExist: true });
   try {
+    db.pragma("trusted_schema = OFF");
+    db.pragma("query_only = ON");
     if (db.pragma("integrity_check", { simple: true }) !== "ok")
       throw new Error("Backup integrity check failed.");
     if ((db.pragma("foreign_key_check") as unknown[]).length)
@@ -28,7 +32,11 @@ export function validateBackup(filename: string) {
     const migration = db
       .prepare("SELECT MAX(version) AS version FROM schema_migrations")
       .get() as Row;
-    if (![1, 2, 3, 4, 5, 6, 7].includes(migration.version))
+    if (
+      !Number.isInteger(migration.version) ||
+      migration.version < 1 ||
+      migration.version > DATABASE_VERSION
+    )
       throw new Error("Backup version is not supported.");
     const expected = openDatabase(":memory:");
     try {
@@ -39,6 +47,11 @@ export function validateBackup(filename: string) {
         .all() as Row[];
       for (const { name } of tables) {
         if (
+          migration.version < 8 &&
+          ["auth_throttles", "held_sale_items"].includes(name)
+        )
+          continue;
+        if (
           migration.version < 7 &&
           ["customer_credit_entries", "khata_collections"].includes(name)
         )
@@ -48,10 +61,27 @@ export function validateBackup(filename: string) {
           ["loans", "loan_repayments"].includes(name)
         )
           continue;
+        if (
+          !db
+            .prepare(
+              "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+            )
+            .get(name)
+        )
+          throw new Error(`Backup schema is incomplete: ${name}.`);
+        const actual = db.pragma(`table_info(${name})`) as Row[];
+        const legacyHeld =
+          name === "held_sales" &&
+          migration.version < 8 &&
+          actual.some((c) => c.name === "data");
         const required = (
           expected.pragma(`table_info(${name})`) as Row[]
         ).filter(
           (column) =>
+            !(
+              legacyHeld &&
+              ["customer_id", "discount", "pay_later"].includes(column.name)
+            ) &&
             !(
               migration.version < 7 &&
               ((name === "customers" &&
@@ -79,7 +109,6 @@ export function validateBackup(filename: string) {
                   column.name === "cost_change"))
             ),
         );
-        const actual = db.pragma(`table_info(${name})`) as Row[];
         if (
           required.some(
             (column) =>
@@ -87,22 +116,101 @@ export function validateBackup(filename: string) {
                 (other) =>
                   other.name === column.name &&
                   other.type === column.type &&
-                  other.pk === column.pk,
+                  other.pk === column.pk &&
+                  other.notnull === column.notnull,
               ),
           )
         )
           throw new Error(`Backup schema is incomplete: ${name}.`);
-      }
-      if (
-        (
-          db
-            .prepare(
-              "SELECT name FROM sqlite_master WHERE type IN ('trigger','view')",
+        const signature = (key: Row) =>
+          JSON.stringify([
+            key.from,
+            key.table,
+            key.to,
+            key.on_update,
+            key.on_delete,
+          ]);
+        const requiredKeys = (
+          expected.pragma(`foreign_key_list(${name})`) as Row[]
+        )
+          .filter((key) => actual.some((column) => column.name === key.from))
+          .map(signature)
+          .sort();
+        const actualKeys = (db.pragma(`foreign_key_list(${name})`) as Row[])
+          .map(signature)
+          .sort();
+        if (JSON.stringify(actualKeys) !== JSON.stringify(requiredKeys))
+          throw new Error(`Backup foreign key schema is invalid: ${name}.`);
+        const uniqueSignature = (connection: Database.Database, index: Row) =>
+          JSON.stringify({
+            partial: index.partial,
+            definition: index.partial
+              ? (
+                  connection
+                    .prepare(
+                      "SELECT sql FROM sqlite_master WHERE type='index' AND name=?",
+                    )
+                    .get(index.name) as Row
+                )?.sql
+                  ?.trim()
+                  .replace(/\s+/g, " ")
+                  .toLowerCase()
+              : null,
+            columns: (
+              connection.pragma(
+                `index_xinfo('${index.name.replaceAll("'", "''")}')`,
+              ) as Row[]
             )
-            .all() as Row[]
-        ).length
+              .filter((c) => c.key)
+              .map((c) => [c.name, c.coll]),
+          });
+        const actualUnique = (db.pragma(`index_list(${name})`) as Row[])
+          .filter((i) => i.unique)
+          .map((i) => uniqueSignature(db, i));
+        for (const index of (
+          expected.pragma(`index_list(${name})`) as Row[]
+        ).filter((i) => i.unique)) {
+          const columns = expected.pragma(
+            `index_info('${index.name.replaceAll("'", "''")}')`,
+          ) as Row[];
+          if (
+            columns.some(
+              (c) => c.name && !actual.some((a) => a.name === c.name),
+            )
+          )
+            continue;
+          if (migration.version < 8 && index.name === "idx_brands_name_nocase")
+            continue;
+          if (!actualUnique.includes(uniqueSignature(expected, index)))
+            throw new Error(`Backup unique constraints are missing: ${name}.`);
+        }
+      }
+      const expectedObjects = expected
+        .prepare("SELECT name,type,sql FROM sqlite_master WHERE type='trigger'")
+        .all() as Row[];
+      const objects = db
+        .prepare(
+          "SELECT name,type,sql FROM sqlite_master WHERE type IN ('trigger','view')",
+        )
+        .all() as Row[];
+      const normalize = (sql: string) =>
+        sql.trim().replace(/\s+/g, " ").toLowerCase();
+      if (
+        objects.some(
+          (o) =>
+            !expectedObjects.some(
+              (e) =>
+                e.name === o.name &&
+                e.type === o.type &&
+                normalize(e.sql) === normalize(o.sql),
+            ),
+        ) ||
+        (migration.version >= 8 &&
+          expectedObjects.some((e) => !objects.some((o) => o.name === e.name)))
       )
-        throw new Error("Unexpected database schema objects in backup.");
+        throw new Error(
+          "Unexpected or missing database integrity guards in backup.",
+        );
       if (
         !db
           .prepare("SELECT id FROM users WHERE active=1 AND role_id=1 LIMIT 1")
@@ -360,9 +468,118 @@ export const escapeHTML = (v: unknown) =>
         c
       ]!,
   );
+let defaultReceiptLogo: string;
+function receiptLogo(settings: Row) {
+  if (settings.logo_data) return settings.logo_data;
+  if (!defaultReceiptLogo) {
+    const bundled = join(__dirname, "receipt-logo.png");
+    const file = existsSync(bundled)
+      ? bundled
+      : join(__dirname, "../src/Images/LogoSaleem.png");
+    defaultReceiptLogo = `data:image/png;base64,${readFileSync(file).toString("base64")}`;
+  }
+  return defaultReceiptLogo;
+}
 export function receiptHTML(sale: Row) {
   const settings = sale.settings;
-  const m = (n: number) => (n / 100).toFixed(2);
+  const width = settings.receipt_width === "58" ? 58 : 80;
+  const m = (n: number) =>
+    (n / 100).toLocaleString("en-PK", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
   const e = escapeHTML;
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><style>@page{size:${settings.receipt_width}mm auto;margin:3mm}body{width:${Number(settings.receipt_width) - 8}mm;margin:0 auto;font:11px 'Segoe UI',sans-serif;color:#000}h1{font-size:17px}header,footer{text-align:center}table{width:100%;border-collapse:collapse}td,th{text-align:right;padding:4px 0;vertical-align:top}td:first-child,th:first-child{text-align:left}hr{border:0;border-top:1px dashed #000}.totals div{display:flex;justify-content:space-between;margin:5px 0}.grand{font-size:15px;font-weight:bold}</style></head><body><header>${settings.logo_data ? `<img src="${e(settings.logo_data)}" style="max-width:40mm;max-height:18mm"/>` : ""}<h1>${e(settings.business_name)}</h1>${settings.address ? `<div>${e(settings.address)}</div>` : ""}${settings.phone ? `<div>${e(settings.phone)}</div>` : ""}</header><hr><div>Invoice: ${e(sale.invoice)}</div><div>Date: ${e(displayDate(sale.created_at, settings))}</div><div>Cashier: ${e(sale.cashier)}</div><div>Customer: ${e(sale.customer || "Walk-in customer")}</div><hr><table><thead><tr><th>Product</th><th>Qty</th><th>Price</th><th>Total</th></tr></thead><tbody>${sale.items.map((i: Row) => `<tr><td>${e(i.product_name)}</td><td>${i.quantity / 1000}</td><td>${m(i.unit_price)}</td><td>${m(i.total)}</td></tr>`).join("")}</tbody></table><hr><div class="totals"><div><span>Subtotal</span><span>${m(sale.items.reduce((a: number, i: Row) => a + Math.round((i.unit_price * i.quantity) / 1000), 0))}</span></div><div><span>Discount</span><span>${m(sale.items.reduce((a: number, i: Row) => a + i.discount, 0))}</span></div><div class="grand"><span>Grand total (PKR)</span><span>${m(sale.total)}</span></div><div><span>Paid</span><span>${m(sale.received ?? sale.paid)}</span></div><div><span>Change</span><span>${m(sale.change_due ?? sale.change ?? 0)}</span></div><div><span>Credit balance</span><span>${m(sale.total - sale.paid)}</span></div></div><div>Payment: ${e(sale.payment_method)}</div><hr><footer>${e(settings.receipt_footer).replaceAll("\n", "<br>")}</footer><hr></body></html>`;
+  const logo = e(receiptLogo(settings));
+  const credit = Math.max(0, sale.total - sale.paid);
+  const subtotal = sale.items.reduce(
+    (sum: number, i: Row) =>
+      sum + Math.round((i.unit_price * i.quantity) / 1000),
+    0,
+  );
+  const discount = sale.items.reduce(
+    (sum: number, i: Row) => sum + i.discount,
+    0,
+  );
+  const payment =
+    credit > 0
+      ? sale.paid === 0
+        ? "Pay later / Khata"
+        : `${sale.payment_method} + Khata`
+      : sale.payment_method;
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
+<title>Receipt ${e(sale.invoice)}</title>
+<style>
+  @page { margin: 3mm; }
+  * { box-sizing: border-box; }
+  body { --receipt-logo: url("${logo}"); width: ${width - 6}mm; margin: 0 auto; color: #171417; font: 11px/1.45 'Segoe UI', Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .receipt { position: relative; isolation: isolate; }
+  .receipt-logo, .receipt-watermark { background: var(--receipt-logo) center / contain no-repeat; }
+  .receipt-watermark { position: absolute; top: 43mm; left: 6%; width: 88%; aspect-ratio: 3 / 2; opacity: .055; filter: grayscale(1); pointer-events: none; z-index: -1; }
+  header { text-align: center; padding: 1mm 0 3mm; border-bottom: 1.5px solid #2a2326; }
+  .receipt-logo { width: 36mm; max-width: 75%; height: 24mm; margin: 0 auto 1mm; }
+  h1 { margin: 0; font-size: 15px; line-height: 1.25; font-weight: 750; }
+  .contact { font-size: 10px; margin-top: 1mm; white-space: pre-line; overflow-wrap: anywhere; }
+  .receipt-label { margin-top: 2mm; color: #53434b; font-size: 9px; font-weight: 700; letter-spacing: 2px; }
+  .receipt-meta { margin: 3mm 0; }
+  .receipt-meta div { display: grid; grid-template-columns: 15mm minmax(0, 1fr); gap: 2mm; margin: .7mm 0; }
+  dt { color: #574e52; } dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  th { padding: 2mm 0; border-top: 1px solid #51474c; border-bottom: 1px solid #51474c; font-size: 9px; text-transform: uppercase; letter-spacing: .5px; }
+  th:first-child { width: 65%; text-align: left; }
+  th:last-child { text-align: right; }
+  td { padding: 2.5mm 0; vertical-align: top; overflow-wrap: anywhere; }
+  .item-name { display: block; font-weight: 650; padding-right: 2mm; }
+  .item-detail { display: block; margin-top: .5mm; color: #51474c; font-size: 10px; }
+  .amount { text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; }
+  tr, .settlement, footer { break-inside: avoid; }
+  thead { display: table-header-group; }
+  .totals { padding: 2mm 0 0; }
+  .total-row { display: flex; justify-content: space-between; gap: 3mm; margin: 1mm 0; }
+  .total-row > :last-child { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; min-width: 0; }
+  .grand { margin: 2.5mm 0; padding: 2mm; border: 1.5px solid #2a2326; border-radius: 4px; align-items: center; }
+  .grand span { font-weight: 700; font-size: 11px; }
+  .grand small { display: block; font-size: 8px; font-weight: 400; letter-spacing: .5px; }
+  .grand strong { font-size: ${m(sale.total).length > 14 ? 14 : 19}px; line-height: 1.2; white-space: nowrap; flex-shrink: 0; }
+  .payment-details { font-size: 10px; }
+  .payment-details .total-row { margin: 1.2mm 0; }
+  .khata { border-top: 1px dashed #8c7c85; border-bottom: 1px dashed #8c7c85; padding: 2mm 0; margin: 2mm 0; font-weight: 700; }
+  footer { text-align: center; margin-top: 3mm; padding: 3mm 0 1mm; border-top: 1.5px solid #2a2326; font-size: 10px; line-height: 1.6; }
+  .footer-note { white-space: pre-line; overflow-wrap: anywhere; }
+  ${width === 58 ? `.grand { display: block; } .grand span { display: flex; justify-content: space-between; align-items: baseline; gap: 2mm; } .grand strong { display: block; margin-top: 1mm; font-size: ${m(sale.total).length > 14 ? 14 : 20}px; } body { font-size: 10px; } .receipt-meta div { grid-template-columns: 13mm minmax(0, 1fr); }` : ""}
+</style></head><body><main class="receipt">
+<div class="receipt-watermark" aria-hidden="true"></div>
+<header>
+  <div class="receipt-logo" role="img" aria-label="${e(settings.business_name)} logo"></div>
+  <h1>${e(settings.business_name)}</h1>
+  ${settings.address ? `<div class="contact">${e(settings.address)}</div>` : ""}
+  ${settings.phone ? `<div class="contact">${e(settings.phone)}</div>` : ""}
+  <div class="receipt-label">SALE RECEIPT</div>
+</header>
+<dl class="receipt-meta">
+  <div><dt>Invoice</dt><dd>${e(sale.invoice)}</dd></div>
+  <div><dt>Date</dt><dd>${e(displayDate(sale.created_at, settings))}</dd></div>
+  <div><dt>Cashier</dt><dd>${e(sale.cashier)}</dd></div>
+  <div><dt>Customer</dt><dd>${e(sale.customer || "Walk-in customer")}</dd></div>
+</dl>
+<table aria-label="Purchased products"><thead><tr><th>Product</th><th>Amount</th></tr></thead><tbody>
+${sale.items.map((i: Row) => `<tr><td><span class="item-name">${e(i.product_name)}</span><span class="item-detail">${i.quantity / 1000} &times; ${m(i.unit_price)}${i.discount ? `<br>Discount ${m(i.discount)}` : ""}</span></td><td class="amount">${m(i.total)}</td></tr>`).join("\n")}
+</tbody></table>
+<section class="settlement" aria-label="Payment summary">
+  <div class="totals">
+    <div class="total-row"><span>Subtotal</span><span>${m(subtotal)}</span></div>
+    <div class="total-row"><span>Discount</span><span>${m(discount)}</span></div>
+    <div class="total-row grand"><span>Grand total<small>PKR</small></span><strong>${m(sale.total)}</strong></div>
+  </div>
+  <div class="payment-details">
+    <div class="total-row"><span>Paid</span><span>${m(sale.paid)}</span></div>
+    ${sale.received > sale.paid ? `<div class="total-row"><span>Amount received</span><span>${m(sale.received)}</span></div>` : ""}
+    <div class="total-row"><span>Change</span><span>${m(sale.change_due ?? sale.change ?? 0)}</span></div>
+    ${credit > 0 ? `<div class="total-row khata"><span>Pay later / Khata</span><strong>${m(credit)}</strong></div>` : ""}
+    <div class="total-row"><span>Payment</span><strong>${e(payment)}</strong></div>
+  </div>
+</section>
+<footer><div class="footer-note">${e(settings.receipt_footer)}</div></footer>
+</main></body></html>`;
 }

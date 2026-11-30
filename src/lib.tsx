@@ -30,11 +30,13 @@ export const paisa = (v: FormDataEntryValue | null | undefined) =>
   Math.round(Number(v || 0) * 100);
 export const scaled = (v: FormDataEntryValue | null | undefined) =>
   Math.round(Number(v || 0) * 1000);
+const defaultPreferences = { date_format: "DD/MM/YYYY", time_format: "24h" };
 export const useApp = create<{
   user: User | null;
   preferences: Row;
   page: string;
   revision: number;
+  authRevision: number;
   notice: { text: string; error: boolean } | null;
   setUser: (user: User | null) => void;
   navigate: (page: string) => void;
@@ -42,16 +44,24 @@ export const useApp = create<{
   notify: (text: string, error?: boolean) => void;
 }>((set) => ({
   user: null,
-  preferences: { date_format: "DD/MM/YYYY", time_format: "24h" },
+  preferences: defaultPreferences,
   page: "Dashboard",
   revision: 0,
+  authRevision: 0,
   notice: null,
   setUser: (user) =>
-    set({
+    set((state) => ({
       user,
       page: user?.role === "cashier" ? "POS / New Sale" : "Dashboard",
-    }),
-  navigate: (page) => set({ page }),
+      preferences: defaultPreferences,
+      notice: null,
+      revision: state.revision + 1,
+      authRevision: state.authRevision + 1,
+    })),
+  navigate: (page) =>
+    set((state) => ({
+      page: state.user?.role === "cashier" ? "POS / New Sale" : page,
+    })),
   refresh: () => set((state) => ({ revision: state.revision + 1 })),
   notify: (text, error = false) => set({ notice: { text, error } }),
 }));
@@ -59,6 +69,7 @@ export async function api<T = any>(
   action: string,
   payload?: unknown,
 ): Promise<T> {
+  const authRevision = useApp.getState().authRevision;
   if (!window.store)
     throw new Error(
       "Open this application in Electron. Local database access is unavailable in a web browser.",
@@ -66,6 +77,17 @@ export async function api<T = any>(
   try {
     return await window.store.call<T>(action, payload);
   } catch (error) {
+    if (
+      error instanceof Error &&
+      [
+        "Session expired. Please sign in again.",
+        "Account disabled.",
+        "Please sign in.",
+      ].includes(error.message) &&
+      useApp.getState().authRevision === authRevision
+    ) {
+      useApp.getState().setUser(null);
+    }
     if (
       action.startsWith("khata.") &&
       error instanceof Error &&
@@ -262,11 +284,13 @@ export function Form({
   children,
   onSubmit,
   submit = "Save changes",
+  submitDisabled = false,
   onCancel,
 }: {
   children: ReactNode;
   onSubmit: (data: FormData) => Promise<unknown>;
   submit?: string;
+  submitDisabled?: boolean;
   onCancel?: () => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -294,7 +318,11 @@ export function Form({
               Cancel
             </button>
           )}
-          <button className="btn primary" type="submit">
+          <button
+            className="btn primary"
+            type="submit"
+            disabled={submitDisabled}
+          >
             {busy ? <Loader2 size={17} className="spin" /> : null}
             {submit}
           </button>

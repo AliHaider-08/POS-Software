@@ -1,4 +1,28 @@
 import { z } from "zod";
+export const receiptDevice = z
+  .object({
+    printer: z.string().max(200),
+    receipt_width: z.enum(["58", "80"]),
+    receipt_direct_print: z.boolean(),
+  })
+  .refine((value) => !value.receipt_direct_print || !!value.printer, {
+    message:
+      "Choose a specific receipt printer before enabling direct printing.",
+    path: ["printer"],
+  });
+export const deviceSetup = z
+  .object({
+    printer: z.string().max(200),
+    receipt_width: z.enum(["58", "80"]),
+    receipt_direct_print: z.boolean(),
+    scanner_suffix: z.enum(["enter", "tab"]),
+    scanner_auto_focus: z.boolean(),
+  })
+  .refine((value) => !value.receipt_direct_print || !!value.printer, {
+    message:
+      "Choose a specific receipt printer before enabling direct printing.",
+    path: ["printer"],
+  });
 export const id = z.number().int().positive();
 export const money = z.number().int().min(0).max(100_000_000_000);
 export const quantity = z.number().int().positive().max(1_000_000_000);
@@ -14,6 +38,21 @@ export const credentials = z.object({
   username: text,
   password: z.string().min(1).max(200),
 });
+export const newPassword = z
+  .string()
+  .min(12, "Use a password or passphrase with at least 12 characters.")
+  .max(200)
+  .refine(
+    (value) =>
+      !/^(.)\1+$/.test(value) &&
+      ![
+        "password1234",
+        "123456789012",
+        "qwerty123456",
+        "saleem123456",
+      ].includes(value.toLowerCase()),
+    "Choose a less predictable password or passphrase.",
+  );
 export const account = z.object({
   name: text,
   username: z
@@ -22,7 +61,7 @@ export const account = z.object({
     .min(3)
     .max(50)
     .regex(/^[a-zA-Z0-9_.-]+$/),
-  password: z.string().min(10).max(200),
+  password: newPassword,
   role: z.enum(["admin", "cashier"]).default("cashier"),
 });
 export const product = z.object({

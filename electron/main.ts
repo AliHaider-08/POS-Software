@@ -4,6 +4,7 @@ import {
   dialog,
   ipcMain,
   protocol,
+  powerMonitor,
   session,
 } from "electron";
 import {
@@ -35,6 +36,13 @@ import {
 } from "./files";
 import * as V from "../shared/validation";
 import type { Row, Result } from "../shared/types";
+import type { ReceiptDeviceSettings } from "../shared/devices";
+import {
+  describePrinters,
+  getSystemPrinters,
+  receiptPrintOptions,
+  resolveReceiptPrinter,
+} from "./printing";
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -80,19 +88,34 @@ let store: StoreService;
 let mainWindow: BrowserWindow;
 let backupError = "";
 let queue: Promise<unknown> = Promise.resolve();
+let queuedOperations = 0;
 function exclusive<T>(work: () => Promise<T> | T): Promise<T> {
-  const current = queue.then(work);
+  if (queuedOperations >= 100)
+    return Promise.reject(
+      new Error("The system is busy. Please try again shortly."),
+    );
+  queuedOperations++;
+  const current = queue.then(work).finally(() => {
+    queuedOperations--;
+  });
   queue = current.catch(() => undefined);
   return current;
 }
-async function printHTML(html: string, thermal = false) {
+async function printHTML(html: string, thermal?: ReceiptDeviceSettings) {
+  const printer = thermal
+    ? resolveReceiptPrinter(
+        await getSystemPrinters(mainWindow.webContents),
+        thermal.printer,
+      )
+    : null;
   const win = new BrowserWindow({
     show: false,
     webPreferences: {
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
-      javascript: false,
+      // The receipt's strict CSP blocks page scripts; enable our layout measurement.
+      javascript: !!thermal,
     },
   });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -100,20 +123,27 @@ async function printHTML(html: string, thermal = false) {
     await win.loadURL(
       "data:text/html;charset=utf-8," + encodeURIComponent(html),
     );
+    const options =
+      thermal && printer
+        ? receiptPrintOptions(
+            thermal,
+            printer,
+            await win.webContents.executeJavaScript(
+              "document.querySelector('.receipt').getBoundingClientRect().height",
+            ),
+          )
+        : { silent: false, printBackground: true };
     await new Promise<void>((resolve, reject) =>
-      win.webContents.print(
-        {
-          silent: false,
-          printBackground: true,
-          ...(thermal
-            ? {
-                deviceName: store.settings().printer || undefined,
-                margins: { marginType: "none" as const },
-              }
-            : {}),
-        },
-        (ok, error) =>
-          ok ? resolve() : reject(new Error(error || "Printing cancelled.")),
+      win.webContents.print(options, (ok, error) =>
+        ok
+          ? resolve()
+          : reject(
+              new Error(
+                thermal
+                  ? `Receipt printing did not complete: ${error || "Print job cancelled"}. Check the printer and retry this receipt; do not create the sale again.`
+                  : error || "Printing cancelled.",
+              ),
+            ),
       ),
     );
   } finally {
@@ -121,11 +151,11 @@ async function printHTML(html: string, thermal = false) {
   }
 }
 async function systemAction(action: string, payload: unknown) {
-  store.requireUser();
+  store.requireOperation(action);
   if (action === "receipt.print") {
     const p = z.object({ id: V.id, change: V.money.default(0) }).parse(payload);
     const sale = store.dispatch("sale.detail", p.id);
-    await printHTML(receiptHTML(sale), true);
+    await printHTML(receiptHTML(sale), V.receiptDevice.parse(store.settings()));
     store.audit("receipt_printed", { id: p.id });
     return;
   }
@@ -139,11 +169,18 @@ async function systemAction(action: string, payload: unknown) {
     if (saved.canceled) return null;
     const win = new BrowserWindow({
       show: false,
-      webPreferences: { sandbox: true, javascript: false },
+      webPreferences: {
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
     });
     try {
       await win.loadURL(
         "data:text/html;charset=utf-8," + encodeURIComponent(receiptHTML(sale)),
+      );
+      const receiptHeight = await win.webContents.executeJavaScript(
+        "Math.ceil(document.querySelector('.receipt').getBoundingClientRect().height)",
       );
       writeFileSync(
         saved.filePath!,
@@ -151,7 +188,11 @@ async function systemAction(action: string, payload: unknown) {
           printBackground: true,
           pageSize: {
             width: Number(store.settings().receipt_width) / 25.4,
-            height: 250 / 25.4,
+            height:
+              Math.min(
+                250,
+                Math.max(80, Math.ceil((receiptHeight * 25.4) / 96 + 8)),
+              ) / 25.4,
           },
           margins: { top: 0, bottom: 0, left: 0, right: 0 },
         }),
@@ -161,7 +202,59 @@ async function systemAction(action: string, payload: unknown) {
       win.destroy();
     }
   }
-  if (action === "printers") return mainWindow.webContents.getPrintersAsync();
+  if (action === "printers") return getSystemPrinters(mainWindow.webContents);
+  if (action === "devices.status") {
+    return {
+      settings: V.deviceSetup.parse(store.settings()),
+      printers: describePrinters(
+        await getSystemPrinters(mainWindow.webContents),
+      ),
+    };
+  }
+  if (action === "devices.save") {
+    const settings = V.deviceSetup.parse(payload);
+    const printers = await getSystemPrinters(mainWindow.webContents);
+    if (settings.printer && !printers.some((p) => p.name === settings.printer))
+      throw new Error(
+        "That printer is no longer available in Windows. Reconnect it and refresh the printer list before saving.",
+      );
+    return store.dispatch("devices.save", settings);
+  }
+  if (action === "devices.testPrint") {
+    const settings = V.receiptDevice.parse(payload);
+    const html = receiptHTML({
+      settings: {
+        ...store.settings(),
+        ...settings,
+        receipt_footer:
+          "PRINTER TEST — NOT A SALE\nCheck the text, paper width and margins.",
+      },
+      invoice: "PRINTER TEST — NOT A SALE",
+      created_at: new Date().toLocaleString("sv-SE"),
+      cashier: store.user!.name,
+      customer: "Device setup",
+      items: [
+        {
+          product_name: "Receipt printer test",
+          quantity: 1000,
+          unit_price: 0,
+          discount: 0,
+          total: 0,
+        },
+      ],
+      total: 0,
+      paid: 0,
+      received: 0,
+      change_due: 0,
+      payment_method: "Test only",
+    });
+    await printHTML(html, settings);
+    store.audit("printer_test_sent", {
+      printer: settings.printer,
+      width: settings.receipt_width,
+    });
+    return;
+  }
   if (action === "app.info")
     return { version: app.getVersion(), database: databasePath };
   if (action === "password.change") return store.dispatch(action, payload);
@@ -622,6 +715,9 @@ const systemActions = new Set([
   "receipt.print",
   "receipt.pdf",
   "printers",
+  "devices.status",
+  "devices.save",
+  "devices.testPrint",
   "app.info",
   "backup.status",
   "backup.choose",
@@ -647,6 +743,7 @@ else {
     .whenReady()
     .then(async () => {
       store = new StoreService(openDatabase(databasePath));
+      powerMonitor.on("lock-screen", () => store.lockSession("windows_lock"));
       const rendererRoot = resolve(__dirname, "../dist");
       protocol.handle("store", (request) => {
         const url = new URL(request.url);

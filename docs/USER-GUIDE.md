@@ -4,7 +4,26 @@
 
 Creating an administrator, changing administrator access, or resetting an administrator's password requires confirmation of the current administrator password. This prevents an open session from bypassing financial privacy through user management.
 
-The first person to open the software creates the administrator account. Store its password securely. Administrators manage products, udhar, inventory, customers, suppliers, expenses, settings, backups, and reports. Cashiers use POS, their sales history, the shared cash register, and their own password settings. Administrators can grant cashier discounts, price changes, and credit sales in Settings. Disabling an account preserves its recorded history.
+The first person to open the software creates the administrator account. Store its password securely. Administrators manage products, udhar, inventory, customers, suppliers, the cash register, expenses, settings, backups, and reports. Cashiers sign in directly to a **POS-only workspace**, where they scan products, complete sales, hold their own bills, and print/save their own sale receipts. Cashier accounts cannot open management pages or call their protected operations. Administrators can grant cashier discounts, price changes, and credit sales in Settings. Disabling an account preserves its recorded history.
+
+For this single-computer installation, create each cashier in **Settings → User accounts → Add user**, give them a unique username and password, select **Cashier**, and leave **Account enabled** checked. The admin stays signed in while creating accounts. Sign out and use the new cashier's credentials to start selling. Every account automatically uses the same store products, prices, inventory, customer list and POS rules; no separate database setup is required.
+
+Admins and cashiers can open the shared cash register directly in POS using **Open register**, entering the actual starting cash (zero if the drawer is empty). If a cash payment needs an open register, **Open register to continue** opens this dialog without clearing the current bill or payment amount. After opening, select **Complete sale** to save the bill and print/save its receipt. The administrator closes/reconciles the register at the end of the day and manages withdrawals. POS shows whether the register is open. Each saved sale records the signed-in cashier's account, deducts the same inventory managed by the admin, and updates the shared register for cash payments. The admin dashboard's **Cashier activity today** section shows each cashier's bill count and net sales; returns reduce the total of the cashier who made the original sale. **Sales History → Filter cashier** identifies accounts by username and ID, so two staff members with the same name remain separate. Admins handle returns, supplier purchases, stock adjustments, customer collections and reports.
+
+Use a password or passphrase with at least 12 characters for new accounts and password changes. Existing passwords continue to work and their stored hashes upgrade automatically on successful sign-in. Repeated incorrect passwords cause a temporary delay that survives restarting the app; switching between sign-in and password-confirmation forms does not bypass it.
+
+Use **Lock workspace** in the top toolbar when leaving the till. The workspace also locks after 15 minutes without clicks, key presses or scrolling, after eight hours signed in, and when Windows locks. Sign in again to continue. Changing an account password or disabling it also stops other sessions from using that account. The separate financial privacy panel continues to have its shorter five-minute lock.
+
+Database upgrades automatically create a local recovery snapshot in `database/upgrade-backups/` before changing existing records. Keep external backups configured as well. Database files, exports and backups are not encrypted by the application; use a protected Windows account and appropriate device/backup-drive encryption for physical data protection.
+
+## Set up the store before selling
+
+1. Open **Products** and add the products you stock, or use **Import CSV** to enter the catalog in bulk. This saves names, barcodes, selling units and prices; quantities start at zero.
+2. Open **Suppliers** and add each company you purchase from. A product can be purchased from different supplier companies on different invoices.
+3. Open **Inventory & Expiry → Receive stock**. Save one purchase invoice per supplier, with all products received from that company, actual quantities, unit costs, batch numbers, expiry dates where applicable, and the amount paid. The remaining amount is recorded in that supplier's account.
+4. Use **Sell available stock** to open POS. Each completed sale reduces the batches used for its products. Products without eligible stock cannot be sold.
+
+The Inventory page shows progress through these steps. Its **Supplier purchases** tab keeps purchase invoices, product quantities, batch costs, and amounts paid or unpaid at purchase. Open an invoice to review or print it. Later supplier payments are available in **Suppliers → Statement**. **Stock batches** identifies the company that supplied each batch, and **Movement history** records quantities received and sold.
 
 ## Products and barcode scanners
 
@@ -12,11 +31,11 @@ Create products before receiving stock. Choose the correct selling unit; quantit
 
 Enter the barcode exactly as printed. A barcode must belong to only one product. Code 128 supports custom internal text codes. EAN-13, EAN-8, and UPC-A labels require the appropriate numeric length and check digit. Use the label action on Products to choose the barcode format and number of copies, then print through the system dialog.
 
-Scanners should use keyboard mode with an Enter suffix. In POS, the barcode/search field accepts scans; pressing Enter searches for an exact barcode. Scan the same code again to increase the quantity. For manual name searches, click the matching product. An unknown code shows an error and does not create a product or bill line.
+Scanners should use keyboard mode with an Enter suffix, or a Tab suffix selected in **Settings → Printer & scanner**. In POS, the barcode/search field accepts scans; the selected ending key searches for an exact barcode. Scan the same code again to increase the quantity. For manual name searches, click the matching product. An unknown code shows an error and does not create a product or bill line.
 
 The left side of POS contains the scan field, recent-scan feedback, and searchable product shortcuts. The right side shows the live bill, quantities, prices, discounts, total, payment, and change. Repeated scans update the same bill line. Scans and quantity increases that exceed available stock are rejected. Use **Price / discount** to reveal permitted line adjustments. Long bills scroll inside the item list while payment controls remain visible.
 
-Press **F2** to focus the barcode field, **F4** to enter the amount received, and **F8** to complete the sale. Shortcuts are disabled while a dialog is open or a sale is processing. **Exact amount** fills the total due; cash amount shortcuts fill a selected note amount. Review the change or remaining customer credit before completing payment. After saving, print the receipt or save a PDF, then choose **Start next sale** to return to scanning.
+Press **F2** to focus the barcode field, **F4** to enter the amount received, and **F8** to complete the sale. Shortcuts are disabled while a dialog is open or a sale is processing. **Exact amount** fills the total due; cash amount shortcuts fill a selected note amount. Review the change or remaining customer credit before completing payment. After saving, the confirmation offers **Print receipt**, **Save PDF** and **Done**, in that order. Choose **Done** to close the confirmation and return to scanning without printing or creating a PDF. The sale, payment and stock updates remain saved. Printing or saving a receipt is optional; existing receipts can be accessed later from Sales History.
 
 CSV imports need columns `name,barcode,category,unit,purchase_price,selling_price`. Optional columns include `brand,min_stock,expiry_tracking,description,active`. Prices are PKR decimal values and quantities are ordinary selling-unit quantities. Categories and units must already exist. Use `true`/`false` for boolean fields. A matching barcode updates its existing product; an empty/new barcode creates a product. Import validates the entire file and saves all rows atomically. Receive stock through Inventory & Expiry → Receive stock. CSV imports update product details.
 
@@ -58,9 +77,11 @@ Hold a bill by entering a label. It persists across restarts and does not reserv
 
 ## Receipts and printers
 
-Configure the business name, address, contact number, logo, footer, printer, and 58 mm or 80 mm receipt width in Settings. Receipt printing uses the Windows printer driver and print dialog. Configure the driver roll width to match. Save PDF is available for electronic copies. Completed receipts can be reprinted from Sales History.
+Configure the business name, address, contact number, logo and footer in **Settings → Business & POS**. Select the printer and 58 mm or 80 mm receipt width in **Settings → Printer & scanner**. Receipt printing uses the Windows printer driver; enable direct printing for the selected printer to skip the print dialog. Configure the driver roll width to match. Save PDF is available for electronic copies. Completed receipts can be reprinted from Sales History.
 
 Print a sample before store use and confirm margins, paper cutting, and text legibility. A4 reports use the report print option or PDF export. The application does not install printer drivers or send vendor-specific cash-drawer/cutter commands.
+
+Printed and PDF receipts list products without separator lines between product rows. The receipt heading and totals borders remain in place.
 
 ## Inventory, expiry and returns
 
@@ -102,6 +123,22 @@ Run Validate a backup file or Run full integrity check as needed. To restore, se
 
 Do not manually copy an open database or delete its WAL/SHM files. Do not put the live database on a shared network folder. Keep a separate, secure copy of external backups for protection against theft, fire, or drive loss.
 
+## Connect a receipt printer and barcode scanner
+
+On the client laptop, connect the receipt printer, install its manufacturer's Windows driver and confirm it appears in Windows Printers & scanners. USB, Bluetooth and network printers can be used when their driver exposes a Windows print queue. Pair Bluetooth devices or configure the printer's network connection in Windows first.
+
+1. Sign in as an administrator and open **Settings → Printer & scanner**. Select **Refresh printers**, then choose the receipt printer installed on this laptop. The list also refreshes every 15 seconds while this settings page is visible and when the application regains focus.
+2. Choose **58 mm** or **80 mm** to match the paper roll and the driver setting. Select **Print test receipt** and check the physical output. The test does not create a sale or change stock/cash.
+3. To send receipts without a Windows print dialog, choose a specific printer and enable **Print directly to the selected receipt printer**. Reports retain their regular print dialog. Select **Save device settings** to keep the choices across restarts.
+4. Put the scanner in **USB keyboard mode** using its manual. For Bluetooth keyboard scanners, pair in Windows first. Set its ending key to **Enter** (recommended) or **Tab**, and select the matching **Scanner ending key** in the application. Click **Test barcode scanner** and scan a product. Check the received code and ending key, then save.
+5. In POS, press **F2** or click the barcode field before scanning. Repeated scans increase the product quantity. Product barcodes must already be registered in Products; unknown codes show a message. Scanner input is handled in the barcode field so entering payment amounts is not interrupted.
+
+Printer choices are saved for this laptop; select the local printer again when moving to a different laptop. If the configured printer disappears, the application asks for reconnection instead of silently printing to another device. Windows-reported offline, out-of-paper, jam and paused conditions are shown when available. A successful Windows print submission does not prove that paper came out; confirm with the physical test. If a receipt fails, fix the printer and retry **Print receipt** on the existing bill. Do not create the sale again.
+
+Keyboard scanners behave like keyboards; the test confirms received input rather than claiming a separate USB connection status. Serial-port scanners, raw USB printers without a Windows print driver, automatic cutter commands and cash-drawer control require model-specific integration and are not provided by this device setup.
+
 ## Support information
 
 Application data is under `%APPDATA%/SaleemSuperStore`, independent of the installation location. Errors are recorded in its `logs` folder. Upgrades must preserve this folder. If startup fails, retain the complete data folder and backups before attempting recovery. Restoring the computer or reinstalling the program does not replace the need for backups.
+
+If startup says **Database belongs to a newer application version**, the shortcut is opening an older application than the one that last used the database. Install the latest update over the existing application and use its desktop or Start menu shortcut. Release **1.3.1** supports database version **8**. Keep the database and its migration history intact; deleting the database or lowering its version number can lose records or make them incompatible.

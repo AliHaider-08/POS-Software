@@ -4,6 +4,7 @@ dist-electron/
 release/
 test-results/
 playwright-report/
+output/
 .test-data/
 *.db
 *.db-wal

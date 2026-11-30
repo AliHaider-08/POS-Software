@@ -110,20 +110,42 @@ export default function Dashboard() {
                 onClose={() => setFinanceOpen(false)}
               />
             </div>
-            {!d.products && (
+            {!d.stocked_products && (
               <div className="setup-banner">
                 <div className="setup-icon">
                   <ShoppingBasket size={27} />
                 </div>
                 <div>
-                  <h3>Your store is ready for its first product</h3>
+                  <h3>
+                    {!d.products
+                      ? "Your store is ready for its first product"
+                      : "Receive stock before your next sale"}
+                  </h3>
                   <p>
-                    Add your products, receive your opening stock, and start
-                    your first sale.
+                    {!d.products
+                      ? "Add your products, add supplier companies, then receive stock before selling."
+                      : !d.suppliers
+                        ? "Your products are registered. Add the supplier companies you buy from, then receive their stock."
+                        : "Your catalog is saved, but no products have sellable stock. Record the supplier purchase quantities and costs in Inventory & Expiry."}
                   </p>
                 </div>
-                <button className="btn" onClick={() => navigate("Products")}>
-                  Add products
+                <button
+                  className="btn"
+                  onClick={() =>
+                    navigate(
+                      !d.products
+                        ? "Products"
+                        : !d.suppliers
+                          ? "Suppliers"
+                          : "Inventory & Expiry",
+                    )
+                  }
+                >
+                  {!d.products
+                    ? "Add products"
+                    : !d.suppliers
+                      ? "Add suppliers"
+                      : "Receive stock"}
                   <Plus size={17} />
                 </button>
               </div>
@@ -398,6 +420,54 @@ export default function Dashboard() {
                 </div>
               </Section>
             </div>
+            <Section
+              title="Cashier activity today"
+              subtitle="Every cashier uses this store's products and stock. Saved bills appear here under the account that completed the sale."
+              actions={
+                <button className="btn" onClick={() => navigate("Settings")}>
+                  Open settings
+                </button>
+              }
+            >
+              <Table
+                rows={d.cashier_activity || []}
+                empty="Create a cashier account in Settings → User accounts"
+                columns={[
+                  {
+                    key: "name",
+                    label: "Cashier",
+                    render: (r) => (
+                      <span>
+                        <b>{r.name}</b>
+                        <small className="account-username">
+                          @{r.username}
+                        </small>
+                      </span>
+                    ),
+                  },
+                  {
+                    key: "access",
+                    label: "Access",
+                    render: () => <Badge>POS only</Badge>,
+                  },
+                  { key: "sale_count", label: "Bills today" },
+                  {
+                    key: "sales",
+                    label: "Net sales today",
+                    render: (r) => money(r.sales),
+                  },
+                  {
+                    key: "active",
+                    label: "Account",
+                    render: (r) => (
+                      <Badge tone={r.active ? "green" : "neutral"}>
+                        {r.active ? "Enabled" : "Disabled"}
+                      </Badge>
+                    ),
+                  },
+                ]}
+              />
+            </Section>
             <div className="dashboard-note">
               <Clock3 size={15} />
               All figures reflect saved transactions. Returns and recorded stock

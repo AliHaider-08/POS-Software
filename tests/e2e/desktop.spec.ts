@@ -24,6 +24,7 @@ const env: Record<string, string> = {
 delete env.ELECTRON_RUN_AS_NODE;
 async function launch() {
   application = await electron.launch({
+    executablePath: process.env.SALEEM_TEST_ELECTRON,
     args: [resolve("dist-electron/main.cjs")],
     env,
   });
@@ -199,7 +200,7 @@ test("desktop first run, real catalog, barcode sale, returns, persistence, offli
     page.getByRole("dialog", { name: "Sale completed" }),
   ).toBeVisible();
   await expect(page.getByRole("dialog")).toContainText("PKR");
-  await page.getByRole("button", { name: "Start next sale" }).click();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
   await expect(scan).toBeFocused();
   const inventory = await call("inventory");
   expect(inventory.batches[0].remaining).toBe(8000);
@@ -435,6 +436,16 @@ test("stock receipt and expense forms, held bills, reports, PDFs, barcode labels
   // Stub the Windows spooler boundary; PDF rendering above uses real Chromium.
   await application.evaluate(({ BrowserWindow }) => {
     const contents = BrowserWindow.getAllWindows()[0].webContents;
+    Object.getPrototypeOf(contents).getPrintersAsync = async () => [
+      {
+        name: "Test Receipt",
+        displayName: "Test Receipt",
+        description: "Test printer boundary",
+        isDefault: true,
+        status: 0,
+        options: {},
+      },
+    ];
     Object.getPrototypeOf(contents).print = function (
       _options: unknown,
       callback: (ok: boolean) => void,
@@ -880,9 +891,7 @@ test("daily customer khata, monthly income, repayments, separate company loans a
   await expect(
     page.getByRole("dialog", { name: "Sale completed" }),
   ).toBeVisible();
-  await page
-    .getByRole("button", { name: "Start next sale", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
   const d = await call("khata.detail", {
     customer_id: customer.id,
     month: "2024-01",

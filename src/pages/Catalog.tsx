@@ -56,6 +56,13 @@ export function Products() {
           <>
             <button
               className="btn"
+              onClick={() => useApp.getState().navigate("Inventory & Expiry")}
+            >
+              <Package size={16} />
+              Receive stock
+            </button>
+            <button
+              className="btn"
               onClick={() =>
                 perform(
                   "products.import",
@@ -107,8 +114,8 @@ export function Products() {
         </div>
         <div>
           <span>
-            <small>Receive stock in Inventory & Expiry</small>
-            <b>Every movement is recorded</b>
+            <small>Next: receive supplier stock in Inventory & Expiry</small>
+            <b>Adding or importing products does not add stock</b>
           </span>
         </div>
       </div>
@@ -253,7 +260,7 @@ export function Products() {
                   description: f.get("description"),
                   active: f.has("active"),
                 },
-                "Product saved",
+                "Product saved. Receive supplier stock in Inventory & Expiry before selling.",
               );
               setEdit(null);
             }}
