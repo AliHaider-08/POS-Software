@@ -1,14 +1,15 @@
 {
   "name": "saleem-super-store",
   "productName": "Saleem Super Store",
-  "version": "1.3.3",
+  "version": "1.4.0",
   "private": true,
   "description": "Offline supermarket management for Saleem Super Store",
   "author": "Saleem Super Store",
   "main": "dist-electron/main.cjs",
   "scripts": {
     "dev": "node scripts/dev.mjs",
-    "build": "tsc --noEmit && vite build && node scripts/build-electron.mjs",
+    "build:icons": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/make-icon.ps1",
+    "build": "npm run build:icons && tsc --noEmit && vite build && node scripts/build-electron.mjs",
     "start": "electron .",
     "test": "node scripts/test.mjs",
     "test:e2e": "playwright test",
@@ -19,13 +20,7 @@
   "dependencies": {
     "better-sqlite3": "^13.2.0",
     "bwip-js": "^4.7.0",
-    "lucide-react": "^0.468.0",
-    "pdfkit": "^0.17.2",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0",
-    "recharts": "^3.2.1",
-    "zod": "^4.1.12",
-    "zustand": "^5.0.8"
+    "pdfkit": "^0.17.2"
   },
   "devDependencies": {
     "@playwright/test": "^1.56.1",
@@ -39,11 +34,17 @@
     "electron": "^45.5.0",
     "electron-builder": "^26.0.12",
     "esbuild": "^0.25.12",
+    "lucide-react": "^0.468.0",
     "prettier": "^3.10.1",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "recharts": "^3.2.1",
     "tailwindcss": "^4.1.16",
     "typescript": "^5.9.3",
     "vite": "^7.2.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "zod": "^4.1.12",
+    "zustand": "^5.0.8"
   },
   "build": {
     "appId": "pk.saleemsuperstore.desktop",
@@ -55,7 +56,23 @@
       "dist/**/*",
       "dist-electron/**/*",
       "assets/**/*",
-      "package.json"
+      "package.json",
+      "!**/*.map",
+      "!**/{test,tests,__tests__,fixtures,example,examples,coverage,docs}/**/*",
+      "!node_modules/node-addon-api/**/*",
+      "!node_modules/better-sqlite3/{deps,src,build}/**/*",
+      "!node_modules/better-sqlite3/binding.gyp",
+      "!node_modules/better-sqlite3/prebuilds/!(win32-${arch}.node)",
+      "!node_modules/bwip-js/{bin,examples,fonts,lib,src}/**/*",
+      "!node_modules/bwip-js/{barcode.ps,demo.html,stb_truetype.h}",
+      "!node_modules/bwip-js/dist/!(bwip-js-node.js)",
+      "!node_modules/pdfkit/js/{pdfkit.es.js,pdfkit.es5.js,pdfkit.esnext.js,pdfkit.standalone.js,virtual-fs.js}",
+      "!node_modules/fontkit/src/**/*",
+      "!node_modules/fontkit/dist/!(main.cjs)"
+    ],
+    "electronLanguages": [
+      "en-US",
+      "en-GB"
     ],
     "asarUnpack": [
       "**/*.node"

@@ -67,6 +67,7 @@ export const account = z.object({
 export const product = z.object({
   id: id.optional(),
   name: text,
+  variant: z.string().trim().max(80).default(""),
   barcode: z.string().trim().max(100).default(""),
   category_id: id,
   brand: z.string().trim().max(100).default(""),
@@ -77,6 +78,13 @@ export const product = z.object({
   expiry_tracking: z.boolean(),
   description: z.string().max(2000).default(""),
   active: z.boolean().default(true),
+  opening_stock: z
+    .object({
+      quantity,
+      expiry_date: date.nullable(),
+      request_id: z.string().uuid(),
+    })
+    .optional(),
 });
 export const line = z.object({
   product_id: id,
@@ -105,7 +113,7 @@ export const purchase = z.object({
         product_id: id,
         quantity,
         unit_cost: money,
-        batch_number: text,
+        batch_number: z.string().trim().max(200).default(""),
         expiry_date: date.nullable(),
       }),
     )

@@ -79,7 +79,6 @@ function StockReceiptForm({
                 product_id: l.product_id,
                 quantity: l.quantity,
                 unit_cost: l.unit_cost,
-                batch_number: l.batch_number,
                 expiry_date: l.expiry_date || null,
               })),
               request_id: requestId,
@@ -123,7 +122,6 @@ function StockReceiptForm({
                     name: p.name,
                     quantity: 1000,
                     unit_cost: p.purchase_price,
-                    batch_number: "",
                     expiry_date: "",
                     expiry_tracking: p.expiry_tracking,
                     unit: p.unit,
@@ -148,8 +146,7 @@ function StockReceiptForm({
                     <tr>
                       <th>Product</th>
                       <th>Quantity</th>
-                      <th>Cost (PKR)</th>
-                      <th>Batch number</th>
+                      <th>Cost per unit (PKR)</th>
                       <th>Expiry date</th>
                       <th>Total</th>
                       <th />
@@ -200,16 +197,6 @@ function StockReceiptForm({
                         </td>
                         <td>
                           <input
-                            aria-label={`Batch number ${i + 1}`}
-                            value={l.batch_number}
-                            required
-                            onChange={(e) =>
-                              update(i, { batch_number: e.target.value })
-                            }
-                          />
-                        </td>
-                        <td>
-                          <input
                             aria-label={`Expiry date ${i + 1}`}
                             type="date"
                             required={!!l.expiry_tracking}
@@ -241,8 +228,8 @@ function StockReceiptForm({
               </div>
             ) : (
               <p className="info-banner">
-                Choose products to create purchase batches. Expiry dates are
-                required for tracked products.
+                Choose products and enter quantities in their selling units.
+                Expiry dates are required for tracked products.
               </p>
             )}
           </div>
@@ -883,10 +870,11 @@ export function Inventory() {
         >
           <div className="stock-workflow-heading">
             <div>
-              <h2>Products first. Receive stock. Then sell.</h2>
+              <h2>Add products and quantities. Then sell.</h2>
               <p>
-                Register each product once. Record purchases from each supplier
-                company to put quantities on your shelves.
+                Register each product once with its opening quantity, or receive
+                new stock from a supplier. Quantities use each product's selling
+                unit.
               </p>
             </div>
             <button
@@ -911,9 +899,9 @@ export function Inventory() {
                 done: !!suppliers?.length,
               },
               {
-                title: "Receive supplier purchases",
+                title: "Add or receive stock",
                 detail:
-                  "Enter products, quantities, costs, batches and payment",
+                  "Opening quantities or supplier receipts with expiry dates",
                 done: batches.length > 0,
               },
               {
@@ -934,7 +922,7 @@ export function Inventory() {
           {!canReceive && (
             <p className="stock-workflow-note">
               {!activeProducts.length
-                ? "Start in Add products: enter or import the products you stock. New products start with zero quantity."
+                ? "Start in Add products: enter product details and any opening quantity. CSV imports add catalog details only."
                 : "Add at least one supplier company before receiving its products into stock."}
             </p>
           )}

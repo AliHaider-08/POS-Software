@@ -1,5 +1,6 @@
 import { build } from "esbuild";
 import { copyFile } from "node:fs/promises";
+await import("./build-notices.mjs");
 await build({
   entryPoints: ["electron/main.ts"],
   outfile: "dist-electron/main.cjs",

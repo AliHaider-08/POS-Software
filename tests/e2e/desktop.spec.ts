@@ -25,10 +25,15 @@ delete env.ELECTRON_RUN_AS_NODE;
 async function launch() {
   application = await electron.launch({
     executablePath: process.env.SALEEM_TEST_ELECTRON,
-    args: [resolve("dist-electron/main.cjs")],
+    args: [resolve(process.env.SALEEM_TEST_ASAR || "dist-electron/main.cjs")],
     env,
   });
   page = await application.firstWindow();
+  if (process.env.SALEEM_TEST_ASAR) {
+    expect(await application.evaluate(({ app }) => app.getAppPath())).toBe(
+      resolve(process.env.SALEEM_TEST_ASAR),
+    );
+  }
   await page.waitForLoadState("domcontentloaded");
 }
 async function call(action: string, payload?: unknown) {
@@ -269,7 +274,7 @@ test("desktop first run, real catalog, barcode sale, returns, persistence, offli
     .getByRole("button", { name: "Unlock finances", exact: true })
     .click();
   await expect(
-    privatePanel.locator(".finance-profit-grid h2").first(),
+    privatePanel.getByRole("region", { name: "Gross profit", exact: true }),
   ).toContainText("70.00");
   await page.screenshot({
     path: "test-results/private-finances.png",
@@ -354,7 +359,7 @@ test("stock receipt and expense forms, held bills, reports, PDFs, barcode labels
     .selectOption(String(product.id));
   await modal.getByLabel("Purchase quantity 1").fill("3.5");
   await modal.getByLabel("Purchase cost 1").fill("160");
-  await modal.getByLabel("Batch number 1").fill("BATCH-UI-2");
+  await expect(modal.getByLabel("Batch number 1")).toHaveCount(0);
   await modal.getByLabel("Expiry date 1").fill("2099-11-30");
   await modal
     .getByRole("button", { name: "Receive stock", exact: true })
@@ -749,6 +754,11 @@ test("scanner checkout keeps payment visible with a long bill at laptop sizes", 
     expect(
       await page.locator(".cart-lines").evaluate((el) => el.clientHeight),
     ).toBeGreaterThanOrEqual(160);
+    expect(
+      await page
+        .locator(".cart-lines")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
     await page.screenshot({
       path: `test-results/pos-${size.width}.png`,
       fullPage: true,

@@ -244,13 +244,77 @@ export class StoreService {
   }
   products() {
     return this.all(
-      `SELECT p.*,c.name AS category,u.name AS unit,COALESCE(br.name,'') AS brand,COALESCE((SELECT code FROM barcodes WHERE product_id=p.id LIMIT 1),'') AS barcode,COALESCE((SELECT SUM(remaining) FROM product_batches b WHERE b.product_id=p.id AND b.status='available'),0) AS stock,COALESCE((SELECT SUM(remaining) FROM product_batches b WHERE b.product_id=p.id AND b.status='available' AND (b.expiry_date IS NULL OR b.expiry_date>=date('now','localtime'))),0) AS sellable_stock FROM products p JOIN categories c ON c.id=p.category_id JOIN units u ON u.id=p.unit_id LEFT JOIN brands br ON br.id=p.brand_id ORDER BY p.name`,
+      `SELECT p.*,c.name AS category,u.name AS unit,COALESCE(br.name,'') AS brand,COALESCE(f.name,'') AS family_name,COALESCE((SELECT code FROM barcodes WHERE product_id=p.id LIMIT 1),'') AS barcode,COALESCE((SELECT SUM(remaining) FROM product_batches b WHERE b.product_id=p.id AND b.status='available'),0) AS stock,COALESCE((SELECT SUM(remaining) FROM product_batches b WHERE b.product_id=p.id AND b.status='available' AND (b.expiry_date IS NULL OR b.expiry_date>=date('now','localtime'))),0) AS sellable_stock,(SELECT MIN(expiry_date) FROM product_batches b WHERE b.product_id=p.id AND b.status='available' AND b.remaining>0) AS next_expiry FROM products p JOIN categories c ON c.id=p.category_id JOIN units u ON u.id=p.unit_id LEFT JOIN brands br ON br.id=p.brand_id LEFT JOIN product_families f ON f.id=p.family_id ORDER BY p.name`,
     );
   }
   saveProduct(payload: unknown) {
     this.requireAdmin();
     const p = V.product.parse(payload);
+    const variantProvided =
+      typeof payload === "object" &&
+      payload !== null &&
+      Object.hasOwn(payload, "variant");
     return this.db.transaction(() => {
+      const opening = p.opening_stock;
+      if (opening && p.id)
+        throw new Error(
+          "Opening stock can only be entered when adding a new product. Receive further stock through a purchase invoice.",
+        );
+      if (opening) {
+        const existing = this.one(
+          "SELECT product_id FROM inventory_movements WHERE type='opening' AND reference=? LIMIT 1",
+          opening.request_id,
+        );
+        if (existing) return existing.product_id;
+        if (p.expiry_tracking && !opening.expiry_date)
+          throw new Error(`Expiry date required for ${p.name}.`);
+        if (opening.expiry_date && opening.expiry_date < today())
+          throw new Error("Opening stock expiry cannot be before today.");
+        if (opening.expiry_date) p.expiry_tracking = true;
+      }
+      const existingProduct = p.id
+        ? this.one(
+            "SELECT p.*,f.name AS family_name FROM products p LEFT JOIN product_families f ON f.id=p.family_id WHERE p.id=?",
+            p.id,
+          )
+        : null;
+      if (p.id && !existingProduct) throw new Error("Product not found.");
+      if (existingProduct?.family_id && !variantProvided) {
+        p.variant = existingProduct.variant;
+        if (p.name === existingProduct.name)
+          p.name = existingProduct.family_name;
+      }
+      let familyId: number | null = null;
+      let displayName = p.name;
+      if (p.variant) {
+        this.run(
+          "INSERT OR IGNORE INTO product_families(name,category_id) VALUES(?,?)",
+          p.name,
+          p.category_id,
+        );
+        const family = this.one(
+          "SELECT id,name FROM product_families WHERE category_id=? AND name=? COLLATE NOCASE",
+          p.category_id,
+          p.name,
+        );
+        familyId = family.id;
+        displayName = `${family.name} · ${p.variant}`;
+        if (displayName.length > 200)
+          throw new Error(
+            "Product name and subtype together must be 200 characters or fewer.",
+          );
+        if (
+          this.one(
+            "SELECT id FROM products WHERE family_id=? AND variant=? COLLATE NOCASE AND id<>?",
+            familyId,
+            p.variant,
+            p.id || 0,
+          )
+        )
+          throw new Error(
+            "This product subtype already exists in this category. Edit its existing entry instead.",
+          );
+      }
       let brandId: number | null = null;
       if (p.brand) {
         this.run("INSERT OR IGNORE INTO brands(name) VALUES(?)", p.brand);
@@ -260,7 +324,7 @@ export class StoreService {
         ).id;
       }
       const values = [
-        p.name,
+        displayName,
         p.category_id,
         brandId,
         p.unit_id,
@@ -270,6 +334,8 @@ export class StoreService {
         Number(p.expiry_tracking),
         p.description,
         Number(p.active),
+        familyId,
+        p.variant,
       ];
       let productId = p.id;
       if (productId) {
@@ -289,14 +355,14 @@ export class StoreService {
             "A product with stock history must keep its selling unit. Create a separate product for a different unit.",
           );
         this.run(
-          "UPDATE products SET name=?,category_id=?,brand_id=?,unit_id=?,purchase_price=?,selling_price=?,min_stock=?,expiry_tracking=?,description=?,active=? WHERE id=?",
+          "UPDATE products SET name=?,category_id=?,brand_id=?,unit_id=?,purchase_price=?,selling_price=?,min_stock=?,expiry_tracking=?,description=?,active=?,family_id=?,variant=? WHERE id=?",
           ...values,
           productId,
         );
       } else
         productId = Number(
           this.run(
-            "INSERT INTO products(name,category_id,brand_id,unit_id,purchase_price,selling_price,min_stock,expiry_tracking,description,active) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO products(name,category_id,brand_id,unit_id,purchase_price,selling_price,min_stock,expiry_tracking,description,active,family_id,variant) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
             ...values,
           ).lastInsertRowid,
         );
@@ -307,6 +373,38 @@ export class StoreService {
           productId,
           p.barcode,
         );
+      if (opening) {
+        const cost = V.rounded(p.purchase_price, opening.quantity);
+        const batch = Number(
+          this.run(
+            "INSERT INTO product_batches(product_id,batch_number,purchase_date,expiry_date,received,remaining,unit_cost,cost_remaining) VALUES(?,?,?,?,?,?,?,?)",
+            productId,
+            `OPEN-${opening.request_id}`,
+            today(),
+            opening.expiry_date,
+            opening.quantity,
+            opening.quantity,
+            p.purchase_price,
+            cost,
+          ).lastInsertRowid,
+        );
+        this.move(
+          productId,
+          batch,
+          opening.quantity,
+          "opening",
+          opening.request_id,
+          "Opening stock entered when the product was added",
+          cost,
+        );
+        this.audit("opening_stock_added", {
+          product_id: productId,
+          batch_id: batch,
+          quantity: opening.quantity,
+          expiry_date: opening.expiry_date,
+          unit_cost: p.purchase_price,
+        });
+      }
       this.audit("product_saved", { id: productId });
       return productId;
     })();
@@ -355,13 +453,13 @@ export class StoreService {
           p.request_id,
         ).lastInsertRowid,
       );
-      for (const item of p.items) {
+      for (const [index, item] of p.items.entries()) {
         const batch = Number(
           this.run(
             "INSERT INTO product_batches(product_id,purchase_id,batch_number,purchase_date,expiry_date,received,remaining,unit_cost,supplier_id,cost_remaining) VALUES(?,?,?,?,?,?,?,?,?,?)",
             item.product_id,
             purchaseId,
-            item.batch_number,
+            item.batch_number || `${invoice}-${index + 1}`,
             p.date,
             item.expiry_date,
             item.quantity,
@@ -938,16 +1036,44 @@ export class StoreService {
       );
   }
   financeSummary(payload: unknown): Row {
+    const access = { token: z.string().min(1).max(128) };
     const p = z
-      .object({
-        token: z.string().min(1).max(128),
-        period: z.enum(["daily", "monthly", "yearly"]),
-        date: V.date,
-      })
+      .discriminatedUnion("period", [
+        z.object({
+          ...access,
+          period: z.enum(["daily", "monthly", "yearly"]),
+          date: V.date,
+        }),
+        z.object({
+          ...access,
+          period: z.literal("range"),
+          from: V.date,
+          to: V.date,
+        }),
+        z.object({ ...access, period: z.literal("all") }),
+      ])
       .parse(payload);
     this.requireFinance(p.token);
-    let from = p.date,
-      to = p.date;
+    let from: string, to: string;
+    if (p.period === "all") {
+      const bounds = this.one(
+        `SELECT MIN(day) AS first,MAX(day) AS last FROM (
+          SELECT date(created_at) AS day FROM sales
+          UNION ALL SELECT date(created_at) FROM sale_returns
+          UNION ALL SELECT date FROM expenses WHERE voided=0
+          UNION ALL SELECT date(created_at) FROM inventory_movements
+            WHERE type IN ('damage','wastage','expired','adjustment','count') AND quantity<0
+        )`,
+      );
+      from = bounds.first || today();
+      to = bounds.last || today();
+    } else if (p.period === "range") {
+      from = p.from;
+      to = p.to;
+    } else {
+      from = to = p.date;
+    }
+    if (from > to) throw new Error("From date must be on or before To date.");
     if (p.period === "monthly") {
       from = p.date.slice(0, 7) + "-01";
       const last = new Date(from + "T12:00:00");
@@ -1418,6 +1544,7 @@ export class StoreService {
             throw new Error(
               "This category has products. Archive it instead to preserve the catalog.",
             );
+          this.run("DELETE FROM product_families WHERE category_id=?", p);
           if (!this.run("DELETE FROM categories WHERE id=?", p).changes)
             throw new Error("Category not found.");
           this.audit("category_deleted", { id: p });

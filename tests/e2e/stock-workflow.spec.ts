@@ -120,12 +120,11 @@ test("import products, add supplier companies, receive multiple products, then s
       .getByLabel("Add product to purchase")
       .selectOption(String(rice.id));
     await modal.getByLabel("Purchase quantity 1").fill("10");
-    await modal.getByLabel("Batch number 1").fill("RICE-A");
+    await expect(modal.getByLabel(/Batch number/i)).toHaveCount(0);
     await modal
       .getByLabel("Add product to purchase")
       .selectOption(String(soap.id));
     await modal.getByLabel("Purchase quantity 2").fill("5");
-    await modal.getByLabel("Batch number 2").fill("SOAP-A");
     await modal.getByLabel("Amount paid (PKR)").fill("200");
     await expect(modal.locator(".invoice-totals")).toContainText("1,200.00");
     await expect(modal.locator(".invoice-totals")).toContainText(
@@ -150,7 +149,7 @@ test("import products, add supplier companies, receive multiple products, then s
       .selectOption(String(rice.id));
     await modal.getByLabel("Purchase quantity 1").fill("3");
     await modal.getByLabel("Purchase cost 1").fill("110");
-    await modal.getByLabel("Batch number 1").fill("RICE-B");
+    await expect(modal.getByLabel(/Batch number/i)).toHaveCount(0);
     await modal
       .getByRole("button", { name: "Receive stock", exact: true })
       .click();

@@ -53,7 +53,7 @@ function downgradeHeldToV7() {
       s.db.exec(`DROP TRIGGER "${trigger.name}"`);
     s.db.exec(`DROP TABLE held_sale_items; DROP TABLE held_sales;
       CREATE TABLE held_sales(id INTEGER PRIMARY KEY,label TEXT NOT NULL,data TEXT NOT NULL,user_id INTEGER NOT NULL REFERENCES users(id),created_at TEXT NOT NULL DEFAULT(datetime('now','localtime')));
-      DROP TABLE auth_throttles; DROP INDEX idx_brands_name_nocase; DELETE FROM schema_migrations WHERE version=8;`);
+      DROP TABLE auth_throttles; DROP INDEX idx_brands_name_nocase; DELETE FROM schema_migrations WHERE version>=8;`);
     for (const bill of bills)
       s.run(
         "INSERT INTO held_sales(id,label,data,user_id,created_at) VALUES(?,?,?,?,?)",

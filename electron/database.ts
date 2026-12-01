@@ -4,7 +4,12 @@ import { dirname } from "node:path";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { migrateSecurity } from "./security-migration";
-export const DATABASE_VERSION = 8;
+export const DATABASE_VERSION = 9;
+export const PRODUCT_FAMILY_TRIGGERS = [
+  "guard_product_family_insert",
+  "guard_product_family_update",
+  "guard_product_family_category_update",
+];
 export type DB = Database.Database;
 export const schema = `
 CREATE TABLE roles(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
@@ -266,6 +271,51 @@ export function openDatabase(filename: string): DB {
             "Database contains invalid references. The upgrade snapshot is retained.",
           );
         db.prepare("INSERT INTO schema_migrations(version) VALUES(8)").run();
+      })();
+    if ((current.version || 0) < 9)
+      db.transaction(() => {
+        db.exec(`CREATE TABLE IF NOT EXISTS product_families(
+          id INTEGER PRIMARY KEY,name TEXT NOT NULL,
+          category_id INTEGER NOT NULL REFERENCES categories(id)
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_product_families_category_name
+          ON product_families(category_id,name COLLATE NOCASE);`);
+        // Some recovery/test fixtures retain newer columns while replaying older
+        // migration markers. Preserve those fields and their product identities.
+        const columns = db.pragma("table_info(products)") as { name: string }[];
+        if (!columns.some((column) => column.name === "family_id"))
+          db.exec(
+            "ALTER TABLE products ADD COLUMN family_id INTEGER REFERENCES product_families(id)",
+          );
+        if (!columns.some((column) => column.name === "variant"))
+          db.exec(
+            "ALTER TABLE products ADD COLUMN variant TEXT NOT NULL DEFAULT ''",
+          );
+        db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_products_family_variant
+          ON products(family_id,variant COLLATE NOCASE) WHERE family_id IS NOT NULL;`);
+        const invalid =
+          "(NEW.family_id IS NULL AND NEW.variant<>'') OR (NEW.family_id IS NOT NULL AND (length(trim(NEW.variant))=0 OR length(NEW.variant)>80 OR NOT EXISTS(SELECT 1 FROM product_families f WHERE f.id=NEW.family_id AND f.category_id=NEW.category_id)))";
+        if (
+          db
+            .prepare(`SELECT 1 FROM products AS NEW WHERE ${invalid} LIMIT 1`)
+            .get()
+        )
+          throw new Error(
+            "Existing product families do not match their categories or subtypes. The upgrade snapshot is retained.",
+          );
+        for (const operation of ["INSERT", "UPDATE"])
+          db.exec(`CREATE TRIGGER IF NOT EXISTS guard_product_family_${operation.toLowerCase()}
+            BEFORE ${operation} ON products WHEN ${invalid}
+            BEGIN SELECT RAISE(ABORT,'Product family must match its category and subtype.'); END;`);
+        db.exec(`CREATE TRIGGER IF NOT EXISTS guard_product_family_category_update
+          BEFORE UPDATE OF category_id ON product_families
+          WHEN NEW.category_id<>OLD.category_id AND EXISTS(SELECT 1 FROM products p WHERE p.family_id=OLD.id AND p.category_id<>NEW.category_id)
+          BEGIN SELECT RAISE(ABORT,'A product family with subtypes cannot change its category.'); END;`);
+        if ((db.pragma("foreign_key_check") as unknown[]).length)
+          throw new Error(
+            "Product family upgrade contains invalid references. The upgrade snapshot is retained.",
+          );
+        db.prepare("INSERT INTO schema_migrations(version) VALUES(9)").run();
       })();
     if (db.pragma("quick_check(1)", { simple: true }) !== "ok")
       throw new Error(

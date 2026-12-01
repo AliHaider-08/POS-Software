@@ -6,6 +6,7 @@ import {
   LockKeyhole,
   Printer,
   ShieldCheck,
+  ShoppingCart,
   TrendingUp,
   Wallet,
 } from "lucide-react";
@@ -24,7 +25,18 @@ import {
 } from "../lib";
 import { PrivacyPasswordForm, type FinanceAccess } from "./PrivacyPassword";
 
-type Period = "daily" | "monthly" | "yearly";
+type Period = "daily" | "monthly" | "yearly" | "range" | "all";
+type FinancePeriod =
+  | { period: "daily" | "monthly" | "yearly"; date: string }
+  | { period: "range"; from: string; to: string }
+  | { period: "all" };
+const isDate = (value: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value);
+  return (
+    !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+  );
+};
 
 export default function PrivateFinances({
   open,
@@ -49,7 +61,7 @@ export default function PrivateFinances({
         <span className="finance-entry-copy">
           <span className="finance-entry-label">PRIVATE FINANCES</span>
           <strong>Profit & balances</strong>
-          <small>Daily, monthly and yearly figures</small>
+          <small>Sales and profit for any date range</small>
         </span>
         <span className="finance-entry-action">
           <ShieldCheck size={14} />
@@ -76,8 +88,10 @@ function FinancePanel({ onClose }: { onClose: () => void }) {
   const active = useRef(true);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
-  const [period, setPeriod] = useState<Period>("daily");
+  const [period, setPeriod] = useState<Period>("range");
   const [selection, setSelection] = useState(day());
+  const [from, setFrom] = useState(() => day().slice(0, 7) + "-01");
+  const [to, setTo] = useState(day());
 
   const release = useCallback(() => {
     const previous = accessRef.current;
@@ -123,17 +137,26 @@ function FinancePanel({ onClose }: { onClose: () => void }) {
   }, [access, close]);
 
   const valid =
-    period === "daily"
-      ? /^\d{4}-\d{2}-\d{2}$/.test(selection)
-      : period === "monthly"
-        ? /^\d{4}-\d{2}$/.test(selection)
-        : /^\d{4}$/.test(selection) && Number(selection) >= 1900;
+    period === "all" ||
+    (period === "range"
+      ? isDate(from) && isDate(to) && from <= to
+      : period === "daily"
+        ? isDate(selection)
+        : period === "monthly"
+          ? isDate(selection + "-01")
+          : /^\d{4}$/.test(selection) && Number(selection) >= 1900);
   const anchor =
     period === "daily"
       ? selection
       : period === "monthly"
         ? selection + "-01"
         : selection + "-01-01";
+  const report: FinancePeriod =
+    period === "range"
+      ? { period, from, to }
+      : period === "all"
+        ? { period }
+        : { period, date: anchor };
   return (
     <Modal
       title="Private profit & balances"
@@ -149,52 +172,86 @@ function FinancePanel({ onClose }: { onClose: () => void }) {
         <>
           <div className="finance-controls">
             <div className="finance-periods">
-              {(["daily", "monthly", "yearly"] as const).map((value) => (
-                <button
-                  key={value}
-                  className={period === value ? "selected" : ""}
-                  onClick={() => {
-                    setPeriod(value);
-                    setSelection(
-                      value === "daily"
-                        ? day()
-                        : value === "monthly"
-                          ? day().slice(0, 7)
-                          : day().slice(0, 4),
-                    );
-                  }}
-                >
-                  {value === "daily"
-                    ? "Daily"
-                    : value === "monthly"
-                      ? "Monthly"
-                      : "Yearly"}
-                </button>
-              ))}
+              {(["range", "daily", "monthly", "yearly", "all"] as const).map(
+                (value) => (
+                  <button
+                    key={value}
+                    className={period === value ? "selected" : ""}
+                    aria-pressed={period === value}
+                    onClick={() => {
+                      setPeriod(value);
+                      setSelection(
+                        value === "daily"
+                          ? day()
+                          : value === "monthly"
+                            ? day().slice(0, 7)
+                            : day().slice(0, 4),
+                      );
+                    }}
+                  >
+                    {value === "range"
+                      ? "Date range"
+                      : value === "all"
+                        ? "All time"
+                        : value === "daily"
+                          ? "Daily"
+                          : value === "monthly"
+                            ? "Monthly"
+                            : "Yearly"}
+                  </button>
+                ),
+              )}
             </div>
-            <label className="field">
-              <span>
-                {period === "daily"
-                  ? "Date"
-                  : period === "monthly"
-                    ? "Month"
-                    : "Year"}
-              </span>
-              <input
-                aria-label="Private report period"
-                type={
-                  period === "daily"
-                    ? "date"
-                    : period === "monthly"
-                      ? "month"
-                      : "number"
-                }
-                value={selection}
-                min={period === "yearly" ? "1900" : undefined}
-                max={period === "yearly" ? "9999" : undefined}
-                onChange={(event) => setSelection(event.target.value)}
-              />
-            </label>
+            {period === "range" ? (
+              <div className="finance-date-range">
+                <label className="field">
+                  <span>From date</span>
+                  <input
+                    type="date"
+                    aria-label="Private report from date"
+                    value={from}
+                    max={to || undefined}
+                    onChange={(event) => setFrom(event.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  <span>To date</span>
+                  <input
+                    type="date"
+                    aria-label="Private report to date"
+                    value={to}
+                    min={from || undefined}
+                    onChange={(event) => setTo(event.target.value)}
+                  />
+                </label>
+              </div>
+            ) : (
+              period !== "all" && (
+                <label className="field">
+                  <span>
+                    {period === "daily"
+                      ? "Date"
+                      : period === "monthly"
+                        ? "Month"
+                        : "Year"}
+                  </span>
+                  <input
+                    aria-label="Private report period"
+                    type={
+                      period === "daily"
+                        ? "date"
+                        : period === "monthly"
+                          ? "month"
+                          : "number"
+                    }
+                    value={selection}
+                    min={period === "yearly" ? "1900" : undefined}
+                    max={period === "yearly" ? "9999" : undefined}
+                    onChange={(event) => setSelection(event.target.value)}
+                  />
+                </label>
+              )
+            )}
             <button className="btn" onClick={close}>
               <LockKeyhole size={16} />
               Lock & close
@@ -202,14 +259,18 @@ function FinancePanel({ onClose }: { onClose: () => void }) {
           </div>
           {valid ? (
             <FinanceFigures
-              key={`${period}-${anchor}`}
+              key={JSON.stringify(report)}
               token={access.token}
-              period={period}
-              date={anchor}
+              report={report}
             />
           ) : (
-            <p className="privacy-instruction">
-              Choose a valid reporting period.
+            <p
+              className="privacy-instruction finance-period-error"
+              role="alert"
+            >
+              {period === "range" && isDate(from) && isDate(to) && from > to
+                ? "From date must be on or before To date."
+                : "Choose a valid reporting period."}
             </p>
           )}
         </>
@@ -228,7 +289,7 @@ function FinancePanel({ onClose }: { onClose: () => void }) {
                 </h3>
                 <p>
                   {status.configured
-                    ? "Enter your separate privacy password to reveal profit and balances."
+                    ? "Enter your separate privacy password to reveal sales, profit and balances."
                     : "Create a separate password before opening your financial figures."}
                 </p>
               </div>
@@ -276,17 +337,14 @@ function FinancePanel({ onClose }: { onClose: () => void }) {
 
 function FinanceFigures({
   token,
-  period,
-  date,
+  report,
 }: {
   token: string;
-  period: Period;
-  date: string;
+  report: FinancePeriod;
 }) {
   const { data, loading, error } = useData<Row>("finance.summary", {
     token,
-    period,
-    date,
+    ...report,
   });
   const preferences = useApp((state) => state.preferences);
   const exportReport = (format: string) =>
@@ -310,6 +368,7 @@ function FinanceFigures({
         <div className="finance-figures">
           <div className="finance-range">
             <span>
+              {data.period === "all" ? "All time · " : ""}
               {displayDate(data.from, preferences)}
               {data.to !== data.from
                 ? ` — ${displayDate(data.to, preferences)}`
@@ -321,7 +380,15 @@ function FinanceFigures({
             </span>
           </div>
           <div className="finance-profit-grid">
-            <section>
+            <section className="finance-total-sales" aria-label="Total sales">
+              <span>
+                <ShoppingCart size={18} />
+                Total sales
+              </span>
+              <h2>{money(data.revenue)}</h2>
+              <p>After discounts and returns, including khata sales</p>
+            </section>
+            <section aria-label="Gross profit">
               <span>
                 <TrendingUp size={18} />
                 Gross profit
@@ -329,15 +396,15 @@ function FinanceFigures({
               <h2>{money(data.gross_profit)}</h2>
               <p>Net sales minus actual batch costs</p>
             </section>
-            <section>
+            <section aria-label="Total profit">
               <span>
                 <Wallet size={18} />
-                Net profit
+                Total profit
               </span>
               <h2 className={data.net_profit < 0 ? "danger-text" : ""}>
                 {money(data.net_profit)}
               </h2>
-              <p>After expenses and recorded stock losses</p>
+              <p>Net profit after expenses and recorded stock losses</p>
             </section>
           </div>
           <div className="finance-breakdown">

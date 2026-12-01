@@ -13,7 +13,11 @@ import {
 import { basename, dirname, join, parse, resolve } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { DATABASE_VERSION, openDatabase } from "./database";
+import {
+  DATABASE_VERSION,
+  openDatabase,
+  PRODUCT_FAMILY_TRIGGERS,
+} from "./database";
 import type { StoreService } from "./service";
 import type { Row } from "../shared/types";
 export const execFileAsync = promisify(execFile);
@@ -47,6 +51,16 @@ export function validateBackup(filename: string) {
         .all() as Row[];
       for (const { name } of tables) {
         if (
+          migration.version < 9 &&
+          name === "product_families" &&
+          !db
+            .prepare(
+              "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+            )
+            .get(name)
+        )
+          continue;
+        if (
           migration.version < 8 &&
           ["auth_throttles", "held_sale_items"].includes(name)
         )
@@ -78,6 +92,12 @@ export function validateBackup(filename: string) {
           expected.pragma(`table_info(${name})`) as Row[]
         ).filter(
           (column) =>
+            !(
+              migration.version < 9 &&
+              name === "products" &&
+              ["family_id", "variant"].includes(column.name) &&
+              !actual.some((other) => other.name === column.name)
+            ) &&
             !(
               legacyHeld &&
               ["customer_id", "discount", "pay_later"].includes(column.name)
@@ -185,9 +205,22 @@ export function validateBackup(filename: string) {
             throw new Error(`Backup unique constraints are missing: ${name}.`);
         }
       }
-      const expectedObjects = expected
-        .prepare("SELECT name,type,sql FROM sqlite_master WHERE type='trigger'")
-        .all() as Row[];
+      const expectedObjects = (
+        expected
+          .prepare(
+            "SELECT name,type,sql FROM sqlite_master WHERE type='trigger'",
+          )
+          .all() as Row[]
+      ).filter(
+        (object) =>
+          migration.version >= 9 ||
+          !PRODUCT_FAMILY_TRIGGERS.includes(object.name) ||
+          !!db
+            .prepare(
+              "SELECT 1 FROM sqlite_master WHERE type='trigger' AND name=?",
+            )
+            .get(object.name),
+      );
       const objects = db
         .prepare(
           "SELECT name,type,sql FROM sqlite_master WHERE type IN ('trigger','view')",

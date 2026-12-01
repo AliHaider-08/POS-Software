@@ -18,16 +18,26 @@ Database upgrades automatically create a local recovery snapshot in `database/up
 
 ## Set up the store before selling
 
-1. Open **Products** and add the products you stock, or use **Import CSV** to enter the catalog in bulk. This saves names, barcodes, selling units and prices; quantities start at zero.
+1. Open **Products → Add product** and choose the product's selling unit. Enter the existing **Quantity** and **Expiry date**, plus its per-unit purchase cost and selling price. Enter quantity zero to save only catalog details. **Import CSV** remains available for catalog details without adding stock.
 2. Open **Suppliers** and add each company you purchase from. A product can be purchased from different supplier companies on different invoices.
-3. Open **Inventory & Expiry → Receive stock**. Save one purchase invoice per supplier, with all products received from that company, actual quantities, unit costs, batch numbers, expiry dates where applicable, and the amount paid. The remaining amount is recorded in that supplier's account.
+3. For supplier purchases, open **Inventory & Expiry → Receive stock**. Save one purchase invoice per supplier, with all products received from that company, actual quantities, unit costs, expiry dates where applicable, and the amount paid. Batch references are generated automatically. The remaining amount is recorded in that supplier's account.
 4. Use **Sell available stock** to open POS. Each completed sale reduces the batches used for its products. Products without eligible stock cannot be sold.
 
 The Inventory page shows progress through these steps. Its **Supplier purchases** tab keeps purchase invoices, product quantities, batch costs, and amounts paid or unpaid at purchase. Open an invoice to review or print it. Later supplier payments are available in **Suppliers → Statement**. **Stock batches** identifies the company that supplied each batch, and **Movement history** records quantities received and sold.
 
 ## Products and barcode scanners
 
-Create products before receiving stock. Choose the correct selling unit; quantities are entered in that unit, with up to three decimal places. For example, 0.750 Kilogram means 750 grams. Unit conversions between cartons and pieces are not automatic; receive and sell in the product's configured unit.
+Choose the correct selling unit when adding each product. Quantity, minimum stock and per-unit prices follow that measurement, with up to three decimal places for quantities. For example, 0.750 Kilogram means 750 grams, while 2.5 Litre means two and a half litres. Unit conversions between cartons and pieces are not automatic; receive and sell in the product's configured unit. A product's unit cannot change once it has stock history.
+
+**Quantity** on Add product records stock already on hand at the reference purchase price. Entering an expiry date enables expiry tracking; tracked opening stock requires a valid date on or after today. **Next expiry** in the catalog shows the earliest dated available stock still on hand. Editing product details does not add stock again; receive additional quantities and expiry dates through Receive stock.
+
+### Product sizes and subtypes
+
+Use **Category → Product name → Subtype / size**. For example, choose Drinks, enter Pepsi as Product name, then enter 1 L, 1.5 L, 2 L or Can as the subtype. Each subtype is saved as its own catalog item with its own barcode, purchase/selling price, quantity and expiry stock. The **+** action beside an item adds another subtype with the product name, category and selling unit already selected. Enter the new subtype's barcode, prices and stock separately. The same approach supports other products, such as rice packs, snack sizes and different product types; subtype text is editable.
+
+Pack size and stock measurement are separate. For ten sealed 1.5 L bottles, choose **Piece** and enter quantity **10**. The subtype is **1.5 L**. Use Litre or Kilogram when the product is actually sold by measured volume or weight. Packaging is not automatically converted to a different stock unit.
+
+In Products, select a category and then **Filter product** to see that product's subtypes. In POS, choose the category and use the Product selector. Scanning a subtype's barcode selects that specific size and its price. To group an existing item, edit its Product name to the base name and enter its Subtype / size; its barcode, stock history and previous invoice snapshots are retained.
 
 Enter the barcode exactly as printed. A barcode must belong to only one product. Code 128 supports custom internal text codes. EAN-13, EAN-8, and UPC-A labels require the appropriate numeric length and check digit. Use the label action on Products to choose the barcode format and number of copies, then print through the system dialog.
 
@@ -37,13 +47,13 @@ The left side of POS contains the scan field, recent-scan feedback, and searchab
 
 Press **F2** to focus the barcode field, **F4** to enter the amount received, and **F8** to complete the sale. Shortcuts are disabled while a dialog is open or a sale is processing. **Exact amount** fills the total due; cash amount shortcuts fill a selected note amount. Review the change or remaining customer credit before completing payment. After saving, the confirmation offers **Print receipt**, **Save PDF** and **Done**, in that order. Choose **Done** to close the confirmation and return to scanning without printing or creating a PDF. The sale, payment and stock updates remain saved. Printing or saving a receipt is optional; existing receipts can be accessed later from Sales History.
 
-CSV imports need columns `name,barcode,category,unit,purchase_price,selling_price`. Optional columns include `brand,min_stock,expiry_tracking,description,active`. Prices are PKR decimal values and quantities are ordinary selling-unit quantities. Categories and units must already exist. Use `true`/`false` for boolean fields. A matching barcode updates its existing product; an empty/new barcode creates a product. Import validates the entire file and saves all rows atomically. Receive stock through Inventory & Expiry → Receive stock. CSV imports update product details.
+CSV imports need columns `name,barcode,category,unit,purchase_price,selling_price`. Optional columns include `variant,brand,min_stock,expiry_tracking,description,active`. For a grouped item, `name` is the base product (Pepsi) and `variant` is its subtype (1.5 L). Exports include this column. An older CSV without `variant` preserves an existing grouped item's identity when its barcode matches; an explicitly blank `variant` clears that item's grouping. Prices are PKR decimal values and quantities are ordinary selling-unit quantities. Categories and units must already exist. Use `true`/`false` for boolean fields. A matching barcode updates its existing product; an empty/new barcode creates a product. Import validates the entire file and saves all rows atomically. Receive stock through Inventory & Expiry → Receive stock. CSV imports update product details.
 
 ## Stock receipts and opening stock
 
-Add the supplier, then open Inventory & Expiry → Receive stock. Select each product and enter quantity, per-unit cost, batch number, and expiry. Use one line per physical batch. Dates are required for products with expiry tracking enabled. The paid amount can be less than the invoice total; the difference becomes supplier credit. Cash payments require an open cash register.
+Add the supplier, then open Inventory & Expiry → Receive stock. Select each product and enter quantity in its selling unit, per-unit cost, and expiry. Batch references are generated automatically. Use separate lines for stock with different expiry dates. Dates are required for products with expiry tracking enabled. The paid amount can be less than the invoice total; the difference becomes supplier credit. Cash payments require an open cash register.
 
-To enter existing stock on first setup, record an opening-stock purchase using accurate costs and batch expiry dates. Supplier opening balances represent older debt; do not duplicate that debt in both an opening balance and an unpaid purchase.
+For existing stock on first setup, use Quantity and Expiry date in Add product with the accurate reference purchase cost. This creates inventory and its movement history without a supplier purchase, debt, expense or cash payment. Record supplier invoices through Receive stock instead. Supplier opening balances represent older debt; do not duplicate that debt in both an opening balance and an unpaid purchase.
 
 ## Udhar / Loans
 
@@ -103,9 +113,9 @@ Expense editing reverses the old cash effect and records the new effect in the c
 
 ## Reports
 
-Profit and cash balance figures are hidden on the dashboard. Click **Profit & balances** (or the protected cash balance) to open the private panel. On first use, confirm your administrator login password and set a **separate privacy password** with at least 10 characters. Later openings require this privacy password, even when you are already signed in.
+Profit and cash balance figures are hidden on the dashboard. Click **Profit & balances** (or the protected cash balance) to open the private panel. On first use, confirm your administrator login password and set a **separate privacy password** with at least 12 characters. Later openings require this privacy password, even when you are already signed in.
 
-Choose Daily, Monthly, or Yearly, then select the required date, month, or year. Profit uses saved invoices, returns, original batch costs, expenses, and recorded stock losses. The balances section shows **current** register cash, customer credit due, and supplier payables; these balances are independent of the historical profit period selected above.
+Choose **Date range** and set **From date** and **To date** to see total sales and profit for that inclusive period. Choose **All time** for the combined totals across all saved financial records. Daily, Monthly, and Yearly shortcuts remain available. **Total sales** is after discounts and returns and includes cash, noncash and unpaid khata sales. **Gross profit** subtracts original batch costs; **Total profit** is net profit after expenses and recorded stock losses. The balances section shows **current** register cash, customer credit due, and supplier payables; these balances are independent of the historical period selected above. PDF, CSV and print exports follow the selected period.
 
 Close the panel or select **Lock & close** to hide the figures. The panel also locks when you leave the application window and after five minutes. Financial values and access tokens are not saved in browser storage. Profit & loss in Reports uses the same private panel and password, including PDF, CSV, and print exports. Native save/print dialogs may lock the private view while the authorized export finishes.
 

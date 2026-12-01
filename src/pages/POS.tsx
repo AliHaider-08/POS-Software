@@ -12,7 +12,9 @@ import {
   CreditCard,
   Banknote,
   Package,
-  RotateCcw,
+  ShoppingCart,
+  Tag,
+  Calculator,
   Users,
   ReceiptText,
   BookOpen,
@@ -104,6 +106,7 @@ export default function POS() {
   const notify = useApp((s) => s.notify);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
+  const [family, setFamily] = useState("");
   const [received, setReceived] = useState("");
   const [method, setMethod] = useState("Cash");
   const [busy, setBusy] = useState(false);
@@ -138,6 +141,19 @@ export default function POS() {
       setMethod(data.settings.default_payment);
   }, [!!data]);
   const products = (data?.products || []).filter((p: Row) => p.active);
+  const families: Row[] = Array.from(
+    new Map<number, Row>(
+      products
+        .filter(
+          (p: Row) =>
+            p.family_id && (!category || p.category_id === Number(category)),
+        )
+        .map((p: Row) => [
+          p.family_id,
+          { id: p.family_id, name: p.family_name, category: p.category },
+        ]),
+    ).values(),
+  ).sort((a, b) => a.name.localeCompare(b.name));
   const canPrice = user?.role === "admin" || data?.settings.allow_cashier_price;
   const canDiscount =
     user?.role === "admin" || data?.settings.allow_cashier_discount;
@@ -174,6 +190,7 @@ export default function POS() {
   const visibleProducts = products.filter(
     (p: Row) =>
       (!category || p.category_id === Number(category)) &&
+      (!family || p.family_id === Number(family)) &&
       `${p.name} ${p.barcode}`.toLowerCase().includes(query.toLowerCase()),
   );
   useEffect(() => {
@@ -484,6 +501,7 @@ export default function POS() {
                     className={!category ? "selected" : ""}
                     onClick={() => {
                       setCategory("");
+                      setFamily("");
                       scan.current?.focus();
                     }}
                   >
@@ -501,6 +519,7 @@ export default function POS() {
                         className={category === String(c.id) ? "selected" : ""}
                         onClick={() => {
                           setCategory(String(c.id));
+                          setFamily("");
                           scan.current?.focus();
                         }}
                       >
@@ -508,6 +527,27 @@ export default function POS() {
                       </button>
                     ))}
                 </div>
+                {families.length > 0 && (
+                  <label className="pos-family-filter">
+                    <span>Product</span>
+                    <select
+                      aria-label="Filter product family"
+                      value={family}
+                      onChange={(event) => {
+                        setFamily(event.target.value);
+                        scan.current?.focus();
+                      }}
+                    >
+                      <option value="">All products / subtypes</option>
+                      {families.map((group) => (
+                        <option key={group.id} value={group.id}>
+                          {group.name}
+                          {!category ? ` · ${group.category}` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <div className="pos-products">
                   {visibleProducts.length ? (
                     visibleProducts.map((p: Row) => (
@@ -566,7 +606,7 @@ export default function POS() {
               <section className="card cart" aria-label="Current bill">
                 <header className="pos-bill-heading">
                   <span className="pos-receipt-icon">
-                    <ReceiptText size={22} />
+                    <ShoppingCart size={28} />
                   </span>
                   <div>
                     <h2>
@@ -578,15 +618,14 @@ export default function POS() {
                     </h2>
                     {cart.held_id && <p>Resumed bill</p>}
                   </div>
-                  {cart.items.length > 0 && (
-                    <button
-                      className="icon-btn"
-                      title="Clear current bill"
-                      onClick={() => setCancel(true)}
-                    >
-                      <RotateCcw size={18} />
-                    </button>
-                  )}
+                  <button
+                    className="pos-hold-bill"
+                    disabled={!cart.items.length}
+                    onClick={() => setHold(true)}
+                  >
+                    <Pause size={17} />
+                    Hold bill
+                  </button>
                 </header>
                 <div className="pos-bill-tools">
                   <label className="customer-select">
@@ -623,9 +662,11 @@ export default function POS() {
                   )}
                 </div>
                 <div className="pos-bill-columns" aria-hidden="true">
-                  <span>Product / rate</span>
-                  <span>Quantity</span>
-                  <span>Amount</span>
+                  <span>#</span>
+                  <span>Product</span>
+                  <span>Qty</span>
+                  <span className="pos-price-column">Price</span>
+                  <span className="pos-amount-column">Amount</span>
                   <span />
                 </div>
                 <div
@@ -635,7 +676,7 @@ export default function POS() {
                   aria-live="polite"
                 >
                   {cart.items.length ? (
-                    cart.items.map((line) => {
+                    cart.items.map((line, index) => {
                       const product = products.find(
                         (p: Row) => p.id === line.product_id,
                       );
@@ -650,13 +691,17 @@ export default function POS() {
                           key={line.product_id}
                         >
                           <div className="pos-bill-row">
+                            <span className="pos-line-number">{index + 1}</span>
                             <div className="pos-line-product">
                               <b>
                                 {product?.name ||
                                   `Unavailable product #${line.product_id}`}
                               </b>
                               <small>
-                                {money(line.unit_price)} / {product?.unit}
+                                <span className="pos-line-unit-rate">
+                                  {money(line.unit_price)} /{" "}
+                                </span>
+                                {product?.unit}
                                 {line.discount > 0
                                   ? ` · Discount ${money(line.discount)}`
                                   : ""}
@@ -699,6 +744,9 @@ export default function POS() {
                                 <Plus size={14} />
                               </button>
                             </div>
+                            <span className="pos-line-price pos-price-column">
+                              {money(line.unit_price)}
+                            </span>
                             <strong className="pos-line-amount">
                               {money(
                                 Math.round(
@@ -707,7 +755,7 @@ export default function POS() {
                               )}
                             </strong>
                             <button
-                              className="icon-btn"
+                              className="icon-btn pos-remove-line"
                               aria-label={`Remove ${product?.name}`}
                               onClick={() =>
                                 cart.set({
@@ -773,35 +821,38 @@ export default function POS() {
                   )}
                 </div>
                 <div className="cart-totals">
-                  {(editPrices || cart.discount > 0) && (
-                    <div className="pos-summary-row">
-                      <span>Items subtotal</span>
-                      <b>{money(subtotal)}</b>
-                      <label>
-                        Bill discount (PKR)
-                        {canDiscount ? (
-                          <input
-                            aria-label="Invoice discount"
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            value={cart.discount / 100}
-                            onChange={(e) =>
-                              cart.set({
-                                discount: Math.round(
-                                  Number(e.target.value) * 100,
-                                ),
-                              })
-                            }
-                          />
-                        ) : (
-                          <b>{money(cart.discount)}</b>
-                        )}
-                      </label>
-                    </div>
-                  )}
+                  <div className="pos-summary-row">
+                    <span>Subtotal</span>
+                    <b>{money(subtotal)}</b>
+                    <label>
+                      <Tag size={16} />
+                      Discount{" "}
+                      <span className="pos-discount-currency">(PKR)</span>
+                      {canDiscount ? (
+                        <input
+                          aria-label="Invoice discount"
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={cart.discount / 100}
+                          onChange={(e) =>
+                            cart.set({
+                              discount: Math.round(
+                                Number(e.target.value) * 100,
+                              ),
+                            })
+                          }
+                        />
+                      ) : (
+                        <b>{money(cart.discount)}</b>
+                      )}
+                    </label>
+                  </div>
                   <div className="grand-total">
-                    <span>Total to pay</span>
+                    <span>
+                      <Calculator size={23} />
+                      Total amount
+                    </span>
                     <strong>{money(total)}</strong>
                   </div>
                   <div className="pos-payment-grid">
@@ -911,39 +962,34 @@ export default function POS() {
                         " Enter any payment received now for a partial payment."}
                     </p>
                   )}
-                  <button
-                    disabled={busy || !cart.items.length}
-                    className="btn primary checkout"
-                    onClick={checkout}
-                  >
-                    <CheckCircle2 size={20} />
-                    {busy
-                      ? "Processing sale…"
-                      : registerError
-                        ? "Open register to continue"
-                        : "Complete sale"}
-                    <kbd>F8</kbd>
-                  </button>
-                  <div className="cart-bottom-actions">
+                  <div className="pos-checkout-actions">
                     <button
-                      className="text-btn"
-                      disabled={!cart.items.length}
-                      onClick={() => setHold(true)}
-                    >
-                      <Pause size={15} />
-                      Hold bill
-                    </button>
-                    <span>
-                      Scan <kbd>F2</kbd> · Payment <kbd>F4</kbd>
-                    </span>
-                    <button
-                      className="text-btn"
+                      className="btn pos-clear-cart"
+                      title="Clear current bill"
                       disabled={!cart.items.length}
                       onClick={() => setCancel(true)}
                     >
-                      <Trash2 size={15} />
+                      <Trash2 size={19} />
                       Cancel bill
                     </button>
+                    <button
+                      disabled={busy || !cart.items.length}
+                      className="btn primary checkout"
+                      onClick={checkout}
+                    >
+                      <CreditCard size={20} />
+                      {busy
+                        ? "Processing sale…"
+                        : registerError
+                          ? "Open register to continue"
+                          : "Complete sale"}
+                      <kbd>F8</kbd>
+                    </button>
+                  </div>
+                  <div className="cart-bottom-actions">
+                    <span>
+                      Scan <kbd>F2</kbd> · Payment <kbd>F4</kbd>
+                    </span>
                   </div>
                 </div>
               </section>

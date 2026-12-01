@@ -539,7 +539,8 @@ async function systemAction(action: string, payload: unknown) {
         saved.filePath!,
         csv(
           store.products().map((p) => ({
-            name: p.name,
+            name: p.family_name || p.name,
+            variant: p.variant,
             barcode: p.barcode,
             category: p.category,
             brand: p.brand,
@@ -553,6 +554,7 @@ async function systemAction(action: string, payload: unknown) {
           })),
           [
             "name",
+            "variant",
             "barcode",
             "category",
             "brand",
@@ -594,6 +596,7 @@ async function systemAction(action: string, payload: unknown) {
         );
       if (rows.length > 10000)
         throw new Error("Import at most 10,000 products at once.");
+      const hasVariant = headers.some((header) => header.trim() === "variant");
       const parsed = rows.map((r, index) => {
         const p = Object.fromEntries(
           headers.map((h, i) => [h.trim(), r[i]?.trim() || ""]),
@@ -607,13 +610,15 @@ async function systemAction(action: string, payload: unknown) {
           throw new Error(`CSV row ${index + 2}: unknown category or unit.`);
         const existing = p.barcode
           ? store.one(
-              "SELECT product_id AS id FROM barcodes WHERE code=?",
+              "SELECT p.id,p.name,p.family_id,p.variant,f.name AS family_name FROM barcodes b JOIN products p ON p.id=b.product_id LEFT JOIN product_families f ON f.id=p.family_id WHERE b.code=?",
               p.barcode,
             )
           : null;
         return V.product.parse({
           id: existing?.id,
-          name: p.name,
+          name:
+            !hasVariant && existing?.family_id ? existing.family_name : p.name,
+          variant: hasVariant ? p.variant || "" : existing?.variant || "",
           barcode: p.barcode,
           category_id: category.id,
           brand: p.brand || "",
