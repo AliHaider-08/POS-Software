@@ -25,6 +25,7 @@ import {
 import { api, Field, Form, State, Toast, useApp } from "./lib";
 import storeLogo from "./Images/LogoSaleem.png";
 import DigitalClock from "./components/DigitalClock";
+import BismillahBanner from "./components/BismillahBanner";
 import SessionGuard from "./components/SessionGuard";
 import Dashboard from "./pages/Dashboard";
 import POS from "./pages/POS";
@@ -121,6 +122,7 @@ export default function App() {
             </div>
             <div>
               <span className="eyebrow">YOUR STORE. SIMPLY MANAGED.</span>
+              <BismillahBanner />
               <h1>
                 A better day
                 <br />

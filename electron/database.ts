@@ -4,7 +4,8 @@ import { dirname } from "node:path";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { migrateSecurity } from "./security-migration";
-export const DATABASE_VERSION = 9;
+import { categorySubtypeDefaults } from "../shared/subtypes";
+export const DATABASE_VERSION = 11;
 export const PRODUCT_FAMILY_TRIGGERS = [
   "guard_product_family_insert",
   "guard_product_family_update",
@@ -316,6 +317,46 @@ export function openDatabase(filename: string): DB {
             "Product family upgrade contains invalid references. The upgrade snapshot is retained.",
           );
         db.prepare("INSERT INTO schema_migrations(version) VALUES(9)").run();
+      })();
+    if ((current.version || 0) < 10)
+      db.transaction(() => {
+        const columns = db.pragma("table_info(categories)") as {
+          name: string;
+        }[];
+        if (!columns.some((column) => column.name === "subtype_suggestions")) {
+          db.exec(
+            "ALTER TABLE categories ADD COLUMN subtype_suggestions TEXT NOT NULL DEFAULT '[]'",
+          );
+          for (const category of db
+            .prepare("SELECT id,name FROM categories")
+            .all() as { id: number; name: string }[])
+            db.prepare(
+              "UPDATE categories SET subtype_suggestions=? WHERE id=?",
+            ).run(
+              JSON.stringify(categorySubtypeDefaults(category.name)),
+              category.id,
+            );
+        }
+        db.prepare("INSERT INTO schema_migrations(version) VALUES(10)").run();
+      })();
+    if ((current.version || 0) < 11)
+      db.transaction(() => {
+        // Existing stores may already use this category, with custom sizes or
+        // an archived status. Only seed it when it is missing.
+        db.prepare(
+          "INSERT OR IGNORE INTO categories(name,subtype_suggestions) VALUES(?,?)",
+        ).run(
+          "Chicken",
+          JSON.stringify([
+            "Whole chicken",
+            "Breast",
+            "Leg pieces",
+            "Boneless",
+            "500 g",
+            "1 kg",
+          ]),
+        );
+        db.prepare("INSERT INTO schema_migrations(version) VALUES(11)").run();
       })();
     if (db.pragma("quick_check(1)", { simple: true }) !== "ok")
       throw new Error(

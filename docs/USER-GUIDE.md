@@ -25,7 +25,31 @@ Database upgrades automatically create a local recovery snapshot in `database/up
 
 The Inventory page shows progress through these steps. Its **Supplier purchases** tab keeps purchase invoices, product quantities, batch costs, and amounts paid or unpaid at purchase. Open an invoice to review or print it. Later supplier payments are available in **Suppliers → Statement**. **Stock batches** identifies the company that supplied each batch, and **Movement history** records quantities received and sold.
 
+## Supplier company dues and customer khata
+
+In **Receive stock → How are you buying this stock?**, choose **Pay in full now · cash purchase** for an immediately paid purchase. The full paid amount follows the invoice total automatically, stock increases, and this invoice adds no supplier debt. Choose **Weekly credit / pay later** to receive stock before paying the supplier: enter zero or an advance payment. Only the unpaid amount appears as company dues. Record each actual weekly payment with **Money loans → Pay company**; choosing weekly credit does not automatically make payments or schedule deductions.
+
+When receiving supplier stock, enter the **Amount paid (PKR)** on the purchase invoice. For example, a PKR 100,000 purchase with PKR 30,000 paid increases that supplier's outstanding balance by PKR 70,000. Open **Udhar / Loans → Money loans** to see company dues Saleem must pay. Existing unpaid supplier purchases and opening balances appear automatically.
+
+Use **Pay company** to record a partial payment or **Pay full balance** to settle the company account. The same payment reduces the supplier balance in both Money loans and Suppliers. Cash payments also update the cash register and require sufficient cash. **Statement** shows the original purchases and all company payments; unpaid-at-purchase figures remain historical, while the current company balance includes later payments. **Customer khata** remains for amounts customers owe Saleem. Existing separate cash lending and borrowing records are under **Other money loans**.
+
 ## Products and barcode scanners
+
+In **Categories → Edit**, manage **Suggested subtypes / sizes** for that category (one per line or separated by commas). Drinks starts with bottle sizes and cans; other categories have relevant starting suggestions. In **Products → Add product**, select the category, enter a name such as 7UP, and click a suggested subtype such as **1.5 L** or **Can**. You can also type a custom subtype. Save each size separately with its own barcode, selling price and quantity. Editing category suggestions never changes existing products or stock.
+
+The Add product form follows four steps: **Category & product → Size & how you sell it → Barcode → Prices & stock**. Category examples include bakery goods, chicken cuts, cleaning supplies, drinks, frozen foods and household staples. Under Household Items or Other Products, choose Sugar, Rice, Ghee or Cooking oil; the size suggestions follow the product (grams/kilograms for rice, millilitres/litres for oil). These examples are optional; you can always type a different product or size.
+
+Use the section shortcuts at the top to jump directly to Product, Size & unit, Barcode or Prices & stock. The product preview shows your selected category, size, selling price, barcode and opening stock as you work. The opening stock value uses your reference purchase price. Save and Cancel stay visible while scrolling. **More options** contains Brand, Minimum stock level, Description and Active product; values entered there are saved even if you close that section. Existing products open these options automatically. Keyboard focus starts at Category (or Product name when a category is already selected).
+
+Choose **Pack / bottle / piece** for sealed goods: four 5 kg rice bags are **Quantity 4, unit Piece**, with prices per bag. Choose **Loose / by weight or volume** for measured goods: **Quantity 2.5, unit Kilogram** means 2.5 kg of chicken or rice, with prices per kilogram; oil can use Litre. The form suggests a suitable unit when you choose a selling mode. Check prices and quantity if you change the unit; changing the unit does not convert entered numbers. Chicken is added to existing stores if that category is missing, without replacing custom categories or suggestions.
+
+In **Products → Add product**, click **Barcode / internal code** and scan the barcode printed on the product (or type it exactly). Scanner Enter/Tab endings finish the barcode field without saving the form. Save the product with its quantity and selling price. Codes keep leading zeros, and the same code cannot be assigned to two products, including archived products. If a product has no printed code, choose **Generate internal barcode**, save, and print its barcode labels to attach to the product. Inventory stock batches display the saved barcode and can be searched by it.
+
+To replace a saved code, open **Edit product**, click the barcode field and scan the replacement. The existing code is selected for replacement, and the new code is linked only after **Save product**. Shift+Tab remains available to move back through fields.
+
+At **POS / New Sale**, click **Scan barcode or search products** (or press **F2**) and scan. Configure the scanner's Enter or Tab ending in **Settings → Printer & scanner**. A matching active product is added at its selling price; scanning again increases its bill quantity. Unknown codes and products without sellable stock show an error and do not add an item. Complete the sale to save the bill and deduct stock.
+
+Barcode lookup covers all product categories, even when a different category is selected for browsing. Each size or subtype uses its own saved barcode and selling price. Barcodes remain saved across app restarts; product updates that omit the barcode keep the existing code. Use **Edit product → Barcode / internal code** to replace or explicitly clear it.
 
 Choose the correct selling unit when adding each product. Quantity, minimum stock and per-unit prices follow that measurement, with up to three decimal places for quantities. For example, 0.750 Kilogram means 750 grams, while 2.5 Litre means two and a half litres. Unit conversions between cartons and pieces are not automatic; receive and sell in the product's configured unit. A product's unit cannot change once it has stock history.
 
@@ -87,7 +111,7 @@ Hold a bill by entering a label. It persists across restarts and does not reserv
 
 ## Receipts and printers
 
-Configure the business name, address, contact number, logo and footer in **Settings → Business & POS**. Select the printer and 58 mm or 80 mm receipt width in **Settings → Printer & scanner**. Receipt printing uses the Windows printer driver; enable direct printing for the selected printer to skip the print dialog. Configure the driver roll width to match. Save PDF is available for electronic copies. Completed receipts can be reprinted from Sales History.
+Configure the business name, address, contact number, logo and footer in **Settings → Business & POS**. Select the printer and 58 mm or 80 mm receipt width in **Settings → Printer & scanner**. After saving a bill, click **Print receipt** once to send one copy directly to the selected printer without a Windows print dialog. If no specific printer is selected, the Windows default printer is used. The button is disabled while the print job is being sent. Configure the driver roll width to match. Save PDF is available for electronic copies. Completed receipts can be reprinted from Sales History.
 
 Print a sample before store use and confirm margins, paper cutting, and text legibility. A4 reports use the report print option or PDF export. The application does not install printer drivers or send vendor-specific cash-drawer/cutter commands.
 
@@ -139,7 +163,7 @@ On the client laptop, connect the receipt printer, install its manufacturer's Wi
 
 1. Sign in as an administrator and open **Settings → Printer & scanner**. Select **Refresh printers**, then choose the receipt printer installed on this laptop. The list also refreshes every 15 seconds while this settings page is visible and when the application regains focus.
 2. Choose **58 mm** or **80 mm** to match the paper roll and the driver setting. Select **Print test receipt** and check the physical output. The test does not create a sale or change stock/cash.
-3. To send receipts without a Windows print dialog, choose a specific printer and enable **Print directly to the selected receipt printer**. Reports retain their regular print dialog. Select **Save device settings** to keep the choices across restarts.
+3. Receipts always print directly without a Windows print dialog. Reports retain their regular print dialog. Select **Save device settings** to keep the printer and paper width across restarts.
 4. Put the scanner in **USB keyboard mode** using its manual. For Bluetooth keyboard scanners, pair in Windows first. Set its ending key to **Enter** (recommended) or **Tab**, and select the matching **Scanner ending key** in the application. Click **Test barcode scanner** and scan a product. Check the received code and ending key, then save.
 5. In POS, press **F2** or click the barcode field before scanning. Repeated scans increase the product quantity. Product barcodes must already be registered in Products; unknown codes show a message. Scanner input is handled in the barcode field so entering payment amounts is not interrupted.
 

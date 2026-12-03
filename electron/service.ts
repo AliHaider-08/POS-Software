@@ -12,6 +12,7 @@ import * as V from "../shared/validation";
 import type { Row, User } from "../shared/types";
 import type { DB } from "./database";
 import { CASHIER_ACTIONS } from "../shared/access";
+import { categorySubtypeDefaults } from "../shared/subtypes";
 import {
   khataSummary,
   khataDetail,
@@ -254,6 +255,10 @@ export class StoreService {
       typeof payload === "object" &&
       payload !== null &&
       Object.hasOwn(payload, "variant");
+    const barcodeProvided =
+      typeof payload === "object" &&
+      payload !== null &&
+      Object.hasOwn(payload, "barcode");
     return this.db.transaction(() => {
       const opening = p.opening_stock;
       if (opening && p.id)
@@ -279,6 +284,17 @@ export class StoreService {
           )
         : null;
       if (p.id && !existingProduct) throw new Error("Product not found.");
+      if (p.barcode) {
+        const duplicate = this.one(
+          "SELECT p.name FROM barcodes b JOIN products p ON p.id=b.product_id WHERE b.code=? AND b.product_id<>?",
+          p.barcode,
+          p.id || 0,
+        );
+        if (duplicate)
+          throw new Error(
+            `This barcode is already assigned to ${duplicate.name}. Use a different barcode.`,
+          );
+      }
       if (existingProduct?.family_id && !variantProvided) {
         p.variant = existingProduct.variant;
         if (p.name === existingProduct.name)
@@ -366,13 +382,15 @@ export class StoreService {
             ...values,
           ).lastInsertRowid,
         );
-      this.run("DELETE FROM barcodes WHERE product_id=?", productId);
-      if (p.barcode)
-        this.run(
-          "INSERT INTO barcodes(product_id,code) VALUES(?,?)",
-          productId,
-          p.barcode,
-        );
+      if (!p.id || barcodeProvided) {
+        this.run("DELETE FROM barcodes WHERE product_id=?", productId);
+        if (p.barcode)
+          this.run(
+            "INSERT INTO barcodes(product_id,code) VALUES(?,?)",
+            productId,
+            p.barcode,
+          );
+      }
       if (opening) {
         const cost = V.rounded(p.purchase_price, opening.quantity);
         const batch = Number(
@@ -1108,7 +1126,7 @@ export class StoreService {
   }
   batches() {
     return this.all(
-      "SELECT b.*,p.name AS product,p.expiry_tracking,u.name AS unit,s.name AS supplier,CAST(julianday(b.expiry_date)-julianday(date('now','localtime')) AS INTEGER) AS days_left FROM product_batches b JOIN products p ON p.id=b.product_id JOIN units u ON u.id=p.unit_id LEFT JOIN suppliers s ON s.id=b.supplier_id ORDER BY b.expiry_date IS NULL,b.expiry_date,b.id",
+      "SELECT b.*,p.name AS product,p.expiry_tracking,COALESCE((SELECT code FROM barcodes WHERE product_id=p.id LIMIT 1),'') AS barcode,u.name AS unit,s.name AS supplier,CAST(julianday(b.expiry_date)-julianday(date('now','localtime')) AS INTEGER) AS days_left FROM product_batches b JOIN products p ON p.id=b.product_id JOIN units u ON u.id=p.unit_id LEFT JOIN suppliers s ON s.id=b.supplier_id ORDER BY b.expiry_date IS NULL,b.expiry_date,b.id",
     );
   }
   cashStatus() {
@@ -1567,7 +1585,12 @@ export class StoreService {
             const { purchase_price, ...visible } = product;
             return visible;
           }),
-          categories: this.all("SELECT * FROM categories ORDER BY name"),
+          categories: this.all("SELECT * FROM categories ORDER BY name").map(
+            (category) => ({
+              ...category,
+              subtype_suggestions: JSON.parse(category.subtype_suggestions),
+            }),
+          ),
           units: this.all("SELECT * FROM units"),
           customers: this.all(
             "SELECT id,name,phone FROM customers ORDER BY name",
@@ -1592,6 +1615,10 @@ export class StoreService {
             id: V.id.optional(),
             name: V.text,
             active: z.boolean().default(true),
+            subtype_suggestions: z
+              .array(z.string().trim().min(1).max(80))
+              .max(40)
+              .optional(),
           })
           .parse(payload);
         return this.db.transaction(() => {
@@ -1602,7 +1629,28 @@ export class StoreService {
               Number(p.active),
               p.id,
             );
-          else this.run("INSERT INTO categories(name) VALUES(?)", p.name);
+          else
+            this.run(
+              "INSERT INTO categories(name,active) VALUES(?,?)",
+              p.name,
+              Number(p.active),
+            );
+          const suggestions =
+            p.subtype_suggestions ??
+            (p.id ? undefined : categorySubtypeDefaults(p.name));
+          if (suggestions) {
+            const unique = Array.from(
+              new Map(
+                suggestions.map((value) => [value.toLowerCase(), value]),
+              ).values(),
+            );
+            this.run(
+              "UPDATE categories SET subtype_suggestions=? WHERE id=?",
+              JSON.stringify(unique),
+              p.id ??
+                this.one("SELECT id FROM categories WHERE name=?", p.name).id,
+            );
+          }
           this.audit("category_saved", p);
         })();
       }
@@ -1652,7 +1700,7 @@ export class StoreService {
         return {
           batches: this.batches(),
           movements: this.all(
-            "SELECT m.*,p.name AS product,b.batch_number FROM inventory_movements m JOIN products p ON p.id=m.product_id JOIN product_batches b ON b.id=m.batch_id ORDER BY m.id DESC LIMIT 1000",
+            "SELECT m.*,p.name AS product,COALESCE((SELECT code FROM barcodes WHERE product_id=p.id LIMIT 1),'') AS barcode,b.batch_number FROM inventory_movements m JOIN products p ON p.id=m.product_id JOIN product_batches b ON b.id=m.batch_id ORDER BY m.id DESC LIMIT 1000",
           ),
         };
       case "inventory.adjust": {

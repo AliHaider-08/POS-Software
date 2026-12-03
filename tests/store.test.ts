@@ -252,6 +252,73 @@ describe("phases 4–12: catalog, billing, purchases, batches and FEFO", () => {
     expect(s.products()).toHaveLength(1);
     expect(s.products()[0].id).toBe(p);
   });
+  it("preserves leading zeros in inventory barcodes and rolls back conflicting edits, including archived codes", () => {
+    const first = product(false);
+    const payload = {
+      name: "Soap",
+      barcode: " 0012345678905 ",
+      category_id: 2,
+      unit_id: 1,
+      purchase_price: 3000,
+      selling_price: 5000,
+      min_stock: 0,
+      expiry_tracking: false,
+      opening_stock: {
+        quantity: 3000,
+        expiry_date: null,
+        request_id: randomUUID(),
+      },
+    };
+    const second = s.saveProduct(payload);
+    const before = s.products().find((p) => p.id === second);
+    expect(before?.barcode).toBe("0012345678905");
+    const inventory = s.dispatch("inventory");
+    expect(
+      inventory.batches.find((b: Row) => b.product_id === second).barcode,
+    ).toBe("0012345678905");
+    expect(
+      inventory.movements.find((m: Row) => m.product_id === second).barcode,
+    ).toBe("0012345678905");
+    s.run("UPDATE products SET active=0 WHERE id=?", first);
+    expect(() =>
+      s.saveProduct({
+        ...payload,
+        id: second,
+        opening_stock: undefined,
+        name: "Changed soap",
+        barcode: " 8961000012345 ",
+      }),
+    ).toThrow("This barcode is already assigned to Milk");
+    expect(s.products().find((p) => p.id === second)).toEqual(before);
+    expect(s.one("SELECT COUNT(*) AS n FROM barcodes").n).toBe(2);
+  });
+  it("keeps a saved barcode when changing product details and only changes or clears it explicitly", () => {
+    const id = product(false);
+    const details = {
+      id,
+      name: "Updated milk",
+      category_id: 2,
+      unit_id: 6,
+      purchase_price: 15000,
+      selling_price: 22500,
+      min_stock: 2000,
+      expiry_tracking: false,
+    };
+    s.saveProduct(details);
+    expect(s.products().find((p) => p.id === id)).toMatchObject({
+      barcode: "8961000012345",
+      selling_price: 22500,
+    });
+    s.saveProduct({ ...details, barcode: " 0012345678905 " });
+    expect(s.products().find((p) => p.id === id)?.barcode).toBe(
+      "0012345678905",
+    );
+    expect(
+      s.one("SELECT 1 FROM barcodes WHERE code='8961000012345'"),
+    ).toBeUndefined();
+    s.saveProduct({ ...details, barcode: "" });
+    expect(s.products().find((p) => p.id === id)?.barcode).toBe("");
+  });
   it("receives purchases, tracks supplier credit and every stock movement", () => {
     const p = product(),
       v = supplier();

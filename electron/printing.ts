@@ -115,7 +115,7 @@ export function receiptPrintOptions(
   heightPx: number,
 ): WebContentsPrintOptions {
   return {
-    silent: settings.receipt_direct_print,
+    silent: true,
     deviceName: printer.name,
     printBackground: true,
     color: false,

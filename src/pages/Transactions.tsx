@@ -47,11 +47,14 @@ function StockReceiptForm({
   const [lines, setLines] = useState<Row[]>([]);
   const [requestId] = useState(crypto.randomUUID());
   const [paid, setPaid] = useState("0");
-  const paidAmount = Math.round(Number(paid || 0) * 100);
+  const [paymentTerms, setPaymentTerms] = useState("credit");
   const total = lines.reduce(
     (s, l) => s + Math.round((l.quantity * l.unit_cost) / 1000),
     0,
   );
+  const paymentValue =
+    paymentTerms === "cash" ? (total / 100).toFixed(2) : paid;
+  const paidAmount = Math.round(Number(paymentValue || 0) * 100);
   function update(index: number, patch: Row) {
     setLines(lines.map((l, i) => (i === index ? { ...l, ...patch } : l)));
   }
@@ -233,6 +236,25 @@ function StockReceiptForm({
               </p>
             )}
           </div>
+          <label className="field">
+            <span>How are you buying this stock?</span>
+            <select
+              aria-label="Purchase payment terms"
+              value={paymentTerms}
+              onChange={(event) => {
+                setPaymentTerms(event.target.value);
+                setPaid("0");
+              }}
+            >
+              <option value="cash">Pay in full now · cash purchase</option>
+              <option value="credit">Weekly credit / pay later</option>
+            </select>
+            <small>
+              {paymentTerms === "cash"
+                ? "The full invoice is paid now using the payment method below. This purchase adds stock with no new company udhar."
+                : "Receive stock now. Enter any advance payment below, or leave it at zero. The unpaid balance goes to Money loans; record each weekly payment there."}
+            </small>
+          </label>
           <div className="form-grid">
             <label className="field">
               <span>Amount paid (PKR)</span>
@@ -243,10 +265,15 @@ function StockReceiptForm({
                 step="0.01"
                 min="0"
                 max={total / 100}
-                value={paid}
+                value={paymentValue}
+                readOnly={paymentTerms === "cash"}
                 onChange={(e) => setPaid(e.target.value)}
               />
-              <small>Enter zero for an unpaid supplier purchase.</small>
+              <small>
+                {paymentTerms === "cash"
+                  ? "Full invoice amount; updates automatically when quantities or costs change."
+                  : "Advance paid now. Leave zero when the company will collect payment weekly."}
+              </small>
             </label>
             <Field label="Payment method" name="method">
               {catalog.settings.payment_methods.map((m: string) => (
@@ -268,7 +295,7 @@ function StockReceiptForm({
           <p className="muted">
             Save one invoice per supplier company. Add all products received on
             that invoice; each line creates its own stock batch. Unpaid amounts
-            go to the supplier account.
+            appear automatically in Udhar / Loans → Money loans as company dues.
           </p>
         </div>
       </Form>
@@ -816,7 +843,7 @@ export function Inventory() {
   const batches = data?.batches || [];
   const filtered = batches.filter(
     (b: Row) =>
-      `${b.product} ${b.batch_number}`
+      `${b.product} ${b.barcode} ${b.batch_number}`
         .toLowerCase()
         .includes(search.toLowerCase()) &&
       (filter === "all" ||
@@ -872,9 +899,9 @@ export function Inventory() {
             <div>
               <h2>Add products and quantities. Then sell.</h2>
               <p>
-                Register each product once with its opening quantity, or receive
-                new stock from a supplier. Quantities use each product's selling
-                unit.
+                Register each product once with its barcode and opening
+                quantity, or receive new stock from a supplier. Scan the saved
+                barcode in POS to add that product to the bill.
               </p>
             </div>
             <button
@@ -1010,7 +1037,7 @@ export function Inventory() {
             <SearchBox
               value={search}
               onChange={setSearch}
-              placeholder="Search product or batch…"
+              placeholder="Search product, barcode or batch…"
             />
             {tab === "batches" && (
               <select
@@ -1037,7 +1064,14 @@ export function Inventory() {
                   {
                     key: "product",
                     label: "Product",
-                    render: (b) => <b>{b.product}</b>,
+                    render: (b) => (
+                      <div>
+                        <b>{b.product}</b>
+                        <small className="muted">
+                          {b.barcode || "No barcode"}
+                        </small>
+                      </div>
+                    ),
                   },
                   { key: "batch_number", label: "Batch" },
                   {
@@ -1108,7 +1142,7 @@ export function Inventory() {
             ) : (
               <Table
                 rows={(data?.movements || []).filter((r: Row) =>
-                  `${r.product} ${r.batch_number}`
+                  `${r.product} ${r.barcode} ${r.batch_number}`
                     .toLowerCase()
                     .includes(search.toLowerCase()),
                 )}

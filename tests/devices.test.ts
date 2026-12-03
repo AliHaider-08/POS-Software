@@ -48,7 +48,7 @@ describe("client laptop devices", () => {
         resolveReceiptPrinter([printer("USB", 0x80)], "USB"),
       ).toThrow("Offline");
   });
-  it("prints one copy to the exact driver name at 58/80 mm with explicit direct-print preference", () => {
+  it("always prints one copy directly at 58/80 mm, including with legacy dialog settings", () => {
     const device = printer("POS-58 driver");
     const options = receiptPrintOptions(
       { printer: device.name, receipt_width: "58", receipt_direct_print: true },
@@ -73,7 +73,7 @@ describe("client laptop devices", () => {
         5000,
       ),
     ).toMatchObject({
-      silent: false,
+      silent: true,
       pageSize: { width: 80000, height: 297000 },
     });
     expect(
@@ -84,7 +84,7 @@ describe("client laptop devices", () => {
         scanner_suffix: "enter",
         scanner_auto_focus: true,
       }).success,
-    ).toBe(false);
+    ).toBe(true);
   });
   it("handles only the chosen scanner ending key so ordinary Tab navigation remains available", () => {
     expect(isScanTerminator("Enter")).toBe(true);

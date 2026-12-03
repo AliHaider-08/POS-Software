@@ -1,6 +1,7 @@
 export type ReceiptDeviceSettings = {
   printer: string;
   receipt_width: "58" | "80";
+  // Retained for compatibility with saved device settings; receipts always print directly.
   receipt_direct_print: boolean;
 };
 

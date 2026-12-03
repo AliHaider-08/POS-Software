@@ -90,9 +90,6 @@ test("client laptop device setup, reconnect, test printing and scanner checkout"
       .getByLabel("Receipt printer", { exact: true })
       .selectOption("TEST-POS-58");
     await page.getByLabel("Receipt width", { exact: true }).selectOption("58");
-    await page
-      .getByLabel("Print directly to the selected receipt printer")
-      .check();
     await page.getByLabel("Scanner ending key").selectOption("tab");
     const scannerTest = page.getByLabel("Test barcode scanner", {
       exact: true,
@@ -234,6 +231,22 @@ test("client laptop device setup, reconnect, test printing and scanner checkout"
     const printCount = await app.evaluate(
       () => (globalThis as any).printJobs.length,
     );
+    await confirmation
+      .getByRole("button", { name: "Print receipt", exact: true })
+      .click();
+    await expect
+      .poll(() => app.evaluate(() => (globalThis as any).printJobs.length))
+      .toBe(printCount + 1);
+    expect(
+      await app.evaluate(() => (globalThis as any).printJobs.at(-1)),
+    ).toMatchObject({
+      deviceName: "TEST-POS-58",
+      silent: true,
+      copies: 1,
+    });
+    await expect(
+      confirmation.getByRole("button", { name: "Print receipt", exact: true }),
+    ).toBeEnabled();
     await page.screenshot({
       path: "test-results/sale-completed-done.png",
       fullPage: true,
@@ -244,7 +257,7 @@ test("client laptop device setup, reconnect, test printing and scanner checkout"
     await expect(confirmation).not.toBeVisible();
     await expect(scan).toBeFocused();
     expect(await app.evaluate(() => (globalThis as any).printJobs.length)).toBe(
-      printCount,
+      printCount + 1,
     );
     expect(await app.evaluate(() => (globalThis as any).saveDialogCount)).toBe(
       0,

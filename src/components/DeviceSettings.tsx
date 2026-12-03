@@ -191,22 +191,11 @@ export default function DeviceSettings() {
                     Windows printer driver.
                   </small>
                 </label>
-                <label className="field checkbox">
-                  <span>Print directly to the selected receipt printer</span>
-                  <input
-                    aria-label="Print directly to the selected receipt printer"
-                    type="checkbox"
-                    checked={draft?.receipt_direct_print ?? false}
-                    disabled={!draft?.printer}
-                    onChange={(e) =>
-                      change({ receipt_direct_print: e.target.checked })
-                    }
-                  />
-                </label>
                 <p className="muted">
-                  With direct printing enabled, Print receipt sends one copy
-                  without a print dialog. Choose a specific printer first.
-                  Reports keep their normal print dialog.
+                  Print receipt sends one copy directly to this printer without
+                  a print dialog. Choose your receipt printer above, or use the
+                  Windows default printer. Reports keep their normal print
+                  dialog.
                 </p>
                 <button
                   type="button"

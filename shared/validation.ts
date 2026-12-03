@@ -1,28 +1,16 @@
 import { z } from "zod";
-export const receiptDevice = z
-  .object({
-    printer: z.string().max(200),
-    receipt_width: z.enum(["58", "80"]),
-    receipt_direct_print: z.boolean(),
-  })
-  .refine((value) => !value.receipt_direct_print || !!value.printer, {
-    message:
-      "Choose a specific receipt printer before enabling direct printing.",
-    path: ["printer"],
-  });
-export const deviceSetup = z
-  .object({
-    printer: z.string().max(200),
-    receipt_width: z.enum(["58", "80"]),
-    receipt_direct_print: z.boolean(),
-    scanner_suffix: z.enum(["enter", "tab"]),
-    scanner_auto_focus: z.boolean(),
-  })
-  .refine((value) => !value.receipt_direct_print || !!value.printer, {
-    message:
-      "Choose a specific receipt printer before enabling direct printing.",
-    path: ["printer"],
-  });
+export const receiptDevice = z.object({
+  printer: z.string().max(200),
+  receipt_width: z.enum(["58", "80"]),
+  receipt_direct_print: z.boolean(),
+});
+export const deviceSetup = z.object({
+  printer: z.string().max(200),
+  receipt_width: z.enum(["58", "80"]),
+  receipt_direct_print: z.boolean(),
+  scanner_suffix: z.enum(["enter", "tab"]),
+  scanner_auto_focus: z.boolean(),
+});
 export const id = z.number().int().positive();
 export const money = z.number().int().min(0).max(100_000_000_000);
 export const quantity = z.number().int().positive().max(1_000_000_000);

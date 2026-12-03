@@ -93,6 +93,11 @@ export function validateBackup(filename: string) {
         ).filter(
           (column) =>
             !(
+              migration.version < 10 &&
+              name === "categories" &&
+              column.name === "subtype_suggestions"
+            ) &&
+            !(
               migration.version < 9 &&
               name === "products" &&
               ["family_id", "variant"].includes(column.name) &&
@@ -515,6 +520,7 @@ function receiptLogo(settings: Row) {
 }
 export function receiptHTML(sale: Row) {
   const settings = sale.settings;
+  const phone = settings.phone?.trim() || "0345-9490213";
   const width = settings.receipt_width === "58" ? 58 : 80;
   const m = (n: number) =>
     (n / 100).toLocaleString("en-PK", {
@@ -545,39 +551,39 @@ export function receiptHTML(sale: Row) {
 <title>Receipt ${e(sale.invoice)}</title>
 <style>
   @page { margin: 3mm; }
-  * { box-sizing: border-box; }
-  body { --receipt-logo: url("${logo}"); width: ${width - 6}mm; margin: 0 auto; color: #171417; font: 11px/1.45 'Segoe UI', Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  * { box-sizing: border-box; font-weight: inherit; }
+  body { --receipt-logo: url("${logo}"); width: ${width - 6}mm; margin: 0 auto; color: #000; font: 800 11px/1.45 'Segoe UI', Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .receipt { position: relative; isolation: isolate; }
   .receipt-logo, .receipt-watermark { background: var(--receipt-logo) center / contain no-repeat; }
   .receipt-watermark { position: absolute; top: 43mm; left: 6%; width: 88%; aspect-ratio: 3 / 2; opacity: .055; filter: grayscale(1); pointer-events: none; z-index: -1; }
   header { text-align: center; padding: 1mm 0 3mm; border-bottom: 1.5px solid #2a2326; }
   .receipt-logo { width: 36mm; max-width: 75%; height: 24mm; margin: 0 auto 1mm; }
-  h1 { margin: 0; font-size: 15px; line-height: 1.25; font-weight: 750; }
+  h1 { margin: 0; font-size: 15px; line-height: 1.25; }
   .contact { font-size: 10px; margin-top: 1mm; white-space: pre-line; overflow-wrap: anywhere; }
-  .receipt-label { margin-top: 2mm; color: #53434b; font-size: 9px; font-weight: 700; letter-spacing: 2px; }
+  .receipt-label { margin-top: 2mm; font-size: 9px; letter-spacing: 2px; }
   .receipt-meta { margin: 3mm 0; }
   .receipt-meta div { display: grid; grid-template-columns: 15mm minmax(0, 1fr); gap: 2mm; margin: .7mm 0; }
-  dt { color: #574e52; } dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+  dd { margin: 0; overflow-wrap: anywhere; }
   table { width: 100%; border-collapse: collapse; table-layout: fixed; }
   th { padding: 2mm 0; border-top: 1px solid #51474c; border-bottom: 1px solid #51474c; font-size: 9px; text-transform: uppercase; letter-spacing: .5px; }
   th:first-child { width: 65%; text-align: left; }
   th:last-child { text-align: right; }
   td { padding: 2.5mm 0; vertical-align: top; overflow-wrap: anywhere; }
-  .item-name { display: block; font-weight: 650; padding-right: 2mm; }
-  .item-detail { display: block; margin-top: .5mm; color: #51474c; font-size: 10px; }
-  .amount { text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .item-name { display: block; padding-right: 2mm; }
+  .item-detail { display: block; margin-top: .5mm; font-size: 10px; }
+  .amount { text-align: right; font-variant-numeric: tabular-nums; }
   tr, .settlement, footer { break-inside: avoid; }
   thead { display: table-header-group; }
   .totals { padding: 2mm 0 0; }
   .total-row { display: flex; justify-content: space-between; gap: 3mm; margin: 1mm 0; }
   .total-row > :last-child { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; min-width: 0; }
   .grand { margin: 2.5mm 0; padding: 2mm; border: 1.5px solid #2a2326; border-radius: 4px; align-items: center; }
-  .grand span { font-weight: 700; font-size: 11px; }
-  .grand small { display: block; font-size: 8px; font-weight: 400; letter-spacing: .5px; }
+  .grand span { font-size: 11px; }
+  .grand small { display: block; font-size: 8px; letter-spacing: .5px; }
   .grand strong { font-size: ${m(sale.total).length > 14 ? 14 : 19}px; line-height: 1.2; white-space: nowrap; flex-shrink: 0; }
   .payment-details { font-size: 10px; }
   .payment-details .total-row { margin: 1.2mm 0; }
-  .khata { border-top: 1px dashed #8c7c85; border-bottom: 1px dashed #8c7c85; padding: 2mm 0; margin: 2mm 0; font-weight: 700; }
+  .khata { border-top: 1px dashed #8c7c85; border-bottom: 1px dashed #8c7c85; padding: 2mm 0; margin: 2mm 0; }
   footer { text-align: center; margin-top: 3mm; padding: 3mm 0 1mm; border-top: 1.5px solid #2a2326; font-size: 10px; line-height: 1.6; }
   .footer-note { white-space: pre-line; overflow-wrap: anywhere; }
   ${width === 58 ? `.grand { display: block; } .grand span { display: flex; justify-content: space-between; align-items: baseline; gap: 2mm; } .grand strong { display: block; margin-top: 1mm; font-size: ${m(sale.total).length > 14 ? 14 : 20}px; } body { font-size: 10px; } .receipt-meta div { grid-template-columns: 13mm minmax(0, 1fr); }` : ""}
@@ -587,7 +593,7 @@ export function receiptHTML(sale: Row) {
   <div class="receipt-logo" role="img" aria-label="${e(settings.business_name)} logo"></div>
   <h1>${e(settings.business_name)}</h1>
   ${settings.address ? `<div class="contact">${e(settings.address)}</div>` : ""}
-  ${settings.phone ? `<div class="contact">${e(settings.phone)}</div>` : ""}
+  <div class="contact">Contact: ${e(phone)}</div>
   <div class="receipt-label">SALE RECEIPT</div>
 </header>
 <dl class="receipt-meta">

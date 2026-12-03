@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import Database from "better-sqlite3";
 import { parseCSV } from "../../electron/files";
+import { DATABASE_VERSION } from "../../electron/database";
 
 function environment(root: string) {
   const env: Record<string, string> = {
@@ -461,7 +462,7 @@ test("a genuine version-8 catalog migrates without guessing families or changing
           .prepare("SELECT MAX(version) AS version FROM schema_migrations")
           .get() as { version: number }
       ).version,
-    ).toBe(9);
+    ).toBe(DATABASE_VERSION);
     expect(
       (
         db.prepare("SELECT COUNT(*) AS n FROM product_families").get() as {

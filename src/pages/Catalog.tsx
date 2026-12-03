@@ -33,6 +33,8 @@ import {
 } from "../lib";
 import type { Row } from "../../shared/types";
 import { displayDate } from "../../shared/display";
+import ProductFormFields from "../components/ProductFormFields";
+import { categorySubtypeDefaults } from "../../shared/subtypes";
 export function Products() {
   const { data, error, loading } = useData("catalog");
   const [search, setSearch] = useState("");
@@ -42,9 +44,12 @@ export function Products() {
   const [label, setLabel] = useState<Row | null>(null);
   const [inactive, setInactive] = useState(false);
   const preferences = useApp((state) => state.preferences);
-  const selectedUnit = data?.units.find(
-    (unit: Row) => unit.id === Number(edit?.unit_id),
-  )?.name;
+  const barcode = String(edit?.barcode || "").trim();
+  const duplicateBarcode = barcode
+    ? data?.products.find(
+        (p: Row) => p.id !== edit?.id && p.barcode === barcode,
+      )
+    : undefined;
   const families: Row[] = Array.from(
     new Map<number, Row>(
       (data?.products || [])
@@ -60,37 +65,6 @@ export function Products() {
         ]),
     ).values(),
   ).sort((a, b) => a.name.localeCompare(b.name));
-  const suggestedNames = Array.from(
-    new Set<string>(
-      (data?.products || [])
-        .filter(
-          (p: Row) =>
-            p.family_name &&
-            (!edit?.category_id || p.category_id === Number(edit.category_id)),
-        )
-        .map((p: Row) => p.family_name),
-    ),
-  );
-  const suggestedVariants = Array.from(
-    new Set<string>([
-      ...(data?.products || [])
-        .filter(
-          (p: Row) =>
-            p.family_name === (edit?.family_name || edit?.name) &&
-            (!edit?.category_id || p.category_id === Number(edit.category_id)),
-        )
-        .map((p: Row) => p.variant)
-        .filter(Boolean),
-      ...((
-        data?.categories.find((c: Row) => c.id === Number(edit?.category_id))
-          ?.name || ""
-      )
-        .toLowerCase()
-        .includes("drink")
-        ? ["1 L", "1.5 L", "2 L", "Can", "250 mL", "500 mL"]
-        : []),
-    ]),
-  );
   const rows = (data?.products || []).filter(
     (p: Row) =>
       (inactive || p.active) &&
@@ -143,7 +117,10 @@ export function Products() {
             <button
               className="btn primary"
               onClick={() =>
-                setEdit({ opening_request_id: crypto.randomUUID() })
+                setEdit({
+                  category_id: Number(category) || undefined,
+                  opening_request_id: crypto.randomUUID(),
+                })
               }
             >
               <Plus size={17} />
@@ -357,13 +334,14 @@ export function Products() {
           subtitle={
             edit.id
               ? "Manage product details. Receive additional stock in Inventory & Expiry."
-              : "Add product details, quantity and expiry date in the selected selling unit."
+              : "Choose a category, product and size. Then add its barcode, prices and opening stock."
           }
           onClose={() => setEdit(null)}
           wide
         >
           <Form
             onCancel={() => setEdit(null)}
+            submitDisabled={!!duplicateBarcode}
             submit={
               edit.id
                 ? "Save product"
@@ -410,278 +388,12 @@ export function Products() {
               setEdit(null);
             }}
           >
-            <div className="form-grid modal-body">
-              <label className="field">
-                <span>
-                  Product name <b>*</b>
-                </span>
-                <input
-                  name="name"
-                  aria-label="Product name"
-                  list="product-family-names"
-                  required
-                  maxLength={200}
-                  value={edit.family_name || edit.name || ""}
-                  onChange={(event) =>
-                    setEdit({
-                      ...edit,
-                      name: event.target.value,
-                      family_name: event.target.value,
-                    })
-                  }
-                />
-                <datalist id="product-family-names">
-                  {suggestedNames.map((name) => (
-                    <option key={name} value={name} />
-                  ))}
-                </datalist>
-                <small>
-                  Base product, for example Pepsi. Reuse the same name for its
-                  sizes and types.
-                </small>
-              </label>
-              <label className="field">
-                <span>Subtype / size{edit.adding_variant && <b> *</b>}</span>
-                <input
-                  name="variant"
-                  aria-label="Subtype / size"
-                  list="product-variant-sizes"
-                  maxLength={80}
-                  required={!!edit.adding_variant}
-                  placeholder="e.g. 1 L, 1.5 L, Can, 500 g, Large"
-                  value={edit.variant || ""}
-                  onChange={(event) =>
-                    setEdit({ ...edit, variant: event.target.value })
-                  }
-                />
-                <datalist id="product-variant-sizes">
-                  {suggestedVariants.map((variant) => (
-                    <option key={variant} value={variant} />
-                  ))}
-                </datalist>
-                <small>
-                  Optional for a single product. Each subtype has its own
-                  barcode, prices, quantity and expiry.
-                </small>
-              </label>
-              <div>
-                <Field
-                  name="barcode"
-                  label="Barcode / internal code"
-                  value={edit.barcode}
-                />
-                <button
-                  type="button"
-                  className="text-btn"
-                  style={{ marginTop: -14, marginBottom: 15 }}
-                  onClick={(e) => {
-                    const input = e.currentTarget
-                      .closest("form")
-                      ?.elements.namedItem("barcode") as HTMLInputElement;
-                    if (input)
-                      input.value =
-                        "SSS-" +
-                        crypto
-                          .randomUUID()
-                          .slice(0, 12)
-                          .replaceAll("-", "")
-                          .toUpperCase();
-                  }}
-                >
-                  Generate internal barcode
-                </button>
-              </div>
-              <label className="field">
-                <span>
-                  Category <b>*</b>
-                </span>
-                <select
-                  name="category_id"
-                  aria-label="Category"
-                  required
-                  value={edit.category_id || ""}
-                  onChange={(event) =>
-                    setEdit({
-                      ...edit,
-                      category_id: Number(event.target.value),
-                    })
-                  }
-                >
-                  <option value="">Select category</option>
-                  {data.categories
-                    .filter((c: Row) => c.active || c.id === edit.category_id)
-                    .map((c: Row) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                </select>
-              </label>
-              <Field name="brand" label="Brand" value={edit.brand} />
-              <label className="field">
-                <span>
-                  Selling unit <b>*</b>
-                </span>
-                <select
-                  name="unit_id"
-                  aria-label="Selling unit"
-                  required
-                  value={edit.unit_id || ""}
-                  onChange={(event) =>
-                    setEdit({ ...edit, unit_id: Number(event.target.value) })
-                  }
-                >
-                  <option value="">Select selling unit</option>
-                  {data.units.map((u: Row) => (
-                    <option value={u.id} key={u.id}>
-                      {u.name}
-                    </option>
-                  ))}
-                </select>
-                <small>
-                  {edit.variant
-                    ? "For bottles, cans or packets sold whole, choose Piece or Packet. A 1.5 L size is one piece, not 1.5 litres of stock."
-                    : "Choose how this product is counted, weighed or measured."}
-                </small>
-              </label>
-              <Field
-                name="min_stock"
-                label="Minimum stock level"
-                type="number"
-                step="0.001"
-                min="0"
-                value={(edit.min_stock || 0) / 1000}
-                help={
-                  selectedUnit
-                    ? `Measured in ${selectedUnit}.`
-                    : "Uses the selected selling unit."
-                }
-              />
-              <Field
-                name="purchase_price"
-                label="Reference purchase price (PKR)"
-                type="number"
-                step="0.01"
-                min="0"
-                value={(edit.purchase_price || 0) / 100}
-                help={
-                  selectedUnit
-                    ? `Cost per ${selectedUnit}; used to value opening stock.`
-                    : "Cost per selling unit; used to value opening stock."
-                }
-              />
-              <Field
-                name="selling_price"
-                label="Selling price (PKR)"
-                type="number"
-                step="0.01"
-                min="0"
-                required
-                value={(edit.selling_price || 0) / 100}
-                help={
-                  selectedUnit
-                    ? `Price per ${selectedUnit}.`
-                    : "Price per selling unit."
-                }
-              />
-              {!edit.id && (
-                <>
-                  <label className="field">
-                    <span>
-                      Quantity <b>*</b>
-                    </span>
-                    <input
-                      name="quantity"
-                      aria-label="Quantity"
-                      type="number"
-                      min="0"
-                      max="1000000"
-                      step="0.001"
-                      required
-                      value={edit.opening_quantity ?? "0"}
-                      onChange={(event) =>
-                        setEdit({
-                          ...edit,
-                          opening_quantity: event.target.value,
-                        })
-                      }
-                    />
-                    <small>
-                      {selectedUnit
-                        ? `Opening quantity in ${selectedUnit}.`
-                        : "Select a selling unit for this quantity."}{" "}
-                      Use decimals for weighed or liquid products. Enter 0 for a
-                      catalog-only product.
-                    </small>
-                  </label>
-                  <label className="field">
-                    <span>
-                      Expiry date
-                      {edit.expiry_tracking &&
-                        Number(edit.opening_quantity) > 0 && <b> *</b>}
-                    </span>
-                    <input
-                      name="expiry_date"
-                      aria-label="Expiry date"
-                      type="date"
-                      min={day()}
-                      required={
-                        !!edit.expiry_tracking &&
-                        Number(edit.opening_quantity) > 0
-                      }
-                      value={edit.opening_expiry || ""}
-                      onChange={(event) =>
-                        setEdit({
-                          ...edit,
-                          opening_expiry: event.target.value,
-                          expiry_tracking:
-                            !!event.target.value || edit.expiry_tracking,
-                        })
-                      }
-                    />
-                    <small>
-                      Applies to the opening quantity. Required when expiry
-                      tracking is enabled.
-                    </small>
-                  </label>
-                  <p className="info-banner span-2">
-                    Opening quantity records stock already on hand. It does not
-                    record a supplier purchase or payment. For stock bought from
-                    a supplier, use Receive stock.
-                  </p>
-                </>
-              )}
-              <div className="span-2">
-                <Field
-                  name="description"
-                  label="Description"
-                  type="textarea"
-                  value={edit.description}
-                />
-              </div>
-              <label className="field checkbox">
-                <span>Track expiry dates</span>
-                <input
-                  type="checkbox"
-                  name="expiry_tracking"
-                  aria-label="Track expiry dates"
-                  checked={!!edit.expiry_tracking}
-                  onChange={(event) =>
-                    setEdit({
-                      ...edit,
-                      expiry_tracking: event.target.checked,
-                      ...(!event.target.checked ? { opening_expiry: "" } : {}),
-                    })
-                  }
-                />
-              </label>
-              <Field
-                name="active"
-                label="Active product"
-                type="checkbox"
-                value={edit.active ?? true}
-              />
-            </div>
+            <ProductFormFields
+              data={data}
+              edit={edit}
+              onChange={setEdit}
+              duplicateBarcode={duplicateBarcode}
+            />
           </Form>
         </Modal>
       )}
@@ -772,6 +484,14 @@ export function Categories() {
                     .length,
               },
               {
+                key: "subtype_suggestions",
+                label: "Suggested subtypes / sizes",
+                render: (r) =>
+                  r.subtype_suggestions.length
+                    ? r.subtype_suggestions.join(" · ")
+                    : "Custom sizes when adding products",
+              },
+              {
                 key: "active",
                 label: "Status",
                 render: (r) => (
@@ -826,19 +546,76 @@ export function Categories() {
             onSubmit={async (f) => {
               await perform(
                 "category.save",
-                { id: edit.id, name: f.get("name"), active: f.has("active") },
+                {
+                  id: edit.id,
+                  name: f.get("name"),
+                  active: f.has("active"),
+                  subtype_suggestions: String(
+                    f.get("subtype_suggestions") || "",
+                  )
+                    .split(/[\n,]/)
+                    .map((value) => value.trim())
+                    .filter(Boolean),
+                },
                 "Category saved",
               );
               setEdit(null);
             }}
           >
             <div className="modal-body">
-              <Field
-                label="Category name"
-                name="name"
-                value={edit.name}
-                required
-              />
+              <label className="field">
+                <span>
+                  Category name <b>*</b>
+                </span>
+                <input
+                  aria-label="Category name"
+                  name="name"
+                  required
+                  maxLength={200}
+                  value={edit.name || ""}
+                  onChange={(event) =>
+                    setEdit({ ...edit, name: event.target.value })
+                  }
+                />
+              </label>
+              <label className="field">
+                <span>Suggested subtypes / sizes</span>
+                <textarea
+                  aria-label="Suggested subtypes / sizes"
+                  name="subtype_suggestions"
+                  rows={5}
+                  placeholder="One per line, e.g. 500 mL, 1 L, 1.5 L, Can"
+                  value={
+                    edit.suggestion_text ??
+                    (
+                      edit.subtype_suggestions ??
+                      categorySubtypeDefaults(edit.name || "")
+                    ).join("\n")
+                  }
+                  onChange={(event) =>
+                    setEdit({ ...edit, suggestion_text: event.target.value })
+                  }
+                />
+                <small>
+                  Enter up to 40 suggestions, one per line or separated by
+                  commas. These appear when adding products in this category.
+                  Custom product subtypes are still allowed.
+                </small>
+              </label>
+              <button
+                type="button"
+                className="text-btn"
+                onClick={() =>
+                  setEdit({
+                    ...edit,
+                    suggestion_text: categorySubtypeDefaults(
+                      edit.name || "",
+                    ).join("\n"),
+                  })
+                }
+              >
+                Use common suggestions
+              </button>
               <Field
                 label="Active category"
                 name="active"

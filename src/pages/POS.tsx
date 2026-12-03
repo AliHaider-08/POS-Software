@@ -115,6 +115,7 @@ export default function POS() {
   const [hold, setHold] = useState(false);
   const [cancel, setCancel] = useState(false);
   const [completed, setCompleted] = useState<Row | null>(null);
+  const [printing, setPrinting] = useState(false);
   const [scanFocused, setScanFocused] = useState(false);
   const [lastScan, setLastScan] = useState<{
     id: number;
@@ -128,6 +129,7 @@ export default function POS() {
   const paymentInput = useRef<HTMLInputElement>(null);
   const customerInput = useRef<HTMLSelectElement>(null);
   const checkoutLock = useRef(false);
+  const printLock = useRef(false);
   const modalOpen = !!(held || hold || cancel || completed || openRegister);
   useEffect(() => {
     if (user && cart.owner_id !== user.id) {
@@ -250,6 +252,7 @@ export default function POS() {
     });
   }
   function add(p: Row) {
+    if (modalOpen || busy || checkoutLock.current) return;
     if (p.sellable_stock <= 0) {
       notify("No eligible stock available for this product.", true);
       setLastScan(null);
@@ -257,7 +260,9 @@ export default function POS() {
       scan.current?.focus();
       return;
     }
-    const existing = cart.items.find((i) => i.product_id === p.id);
+    // Read the current bill so consecutive scans cannot use an older render.
+    const current = useCart.getState();
+    const existing = current.items.find((i) => i.product_id === p.id);
     const quantity = existing
       ? existing.quantity + 1000
       : Math.min(1000, p.sellable_stock);
@@ -266,34 +271,39 @@ export default function POS() {
         `Only ${qty(p.sellable_stock)} ${p.unit} available for ${p.name}.`,
         true,
       );
+      setLastScan(null);
       setQuery("");
       scan.current?.focus();
       return;
     }
-    if (existing) change(p.id, { quantity });
-    else
-      cart.set({
-        items: [
-          ...cart.items,
-          {
-            product_id: p.id,
-            quantity,
-            unit_price: p.selling_price,
-            discount: 0,
-          },
-        ],
-      });
+    current.set({
+      items: existing
+        ? current.items.map((line) =>
+            line.product_id === p.id ? { ...line, quantity } : line,
+          )
+        : [
+            ...current.items,
+            {
+              product_id: p.id,
+              quantity,
+              unit_price: p.selling_price,
+              discount: 0,
+            },
+          ],
+    });
     setQuery("");
     setLastScan({ id: p.id, name: p.name, quantity });
     scan.current?.focus();
   }
-  function scanCode() {
-    const found = products.find((p: Row) => p.barcode === query.trim());
+  function scanCode(value = scan.current?.value || "") {
+    const code = value.trim();
+    if (!code || modalOpen || busy || checkoutLock.current) return;
+    const found = products.find((p: Row) => p.barcode === code);
     if (found) add(found);
     else {
       setLastScan(null);
       notify(
-        `Unknown barcode: ${query}. Search the product name or register this barcode in Products.`,
+        `Unknown barcode: ${code}. Search the product name or register this barcode in Products.`,
         true,
       );
       setQuery("");
@@ -437,11 +447,17 @@ export default function POS() {
                     onChange={(e) => setQuery(e.target.value)}
                     onKeyDown={(e) => {
                       if (
+                        !e.nativeEvent.isComposing &&
+                        !e.repeat &&
+                        !e.shiftKey &&
+                        !e.ctrlKey &&
+                        !e.altKey &&
+                        !e.metaKey &&
                         isScanTerminator(e.key, data.settings.scanner_suffix) &&
-                        query.trim()
+                        e.currentTarget.value.trim()
                       ) {
                         e.preventDefault();
-                        scanCode();
+                        scanCode(e.currentTarget.value);
                       }
                     }}
                   />
@@ -461,9 +477,12 @@ export default function POS() {
                     className="pos-scan-submit"
                     aria-label="Add scanned barcode"
                     disabled={!query.trim()}
-                    onClick={scanCode}
+                    onClick={() => scanCode()}
                   >
-                    Add <kbd>↵</kbd>
+                    Add{" "}
+                    <kbd>
+                      {data.settings.scanner_suffix === "tab" ? "Tab" : "↵"}
+                    </kbd>
                   </button>
                 </div>
                 <div className="pos-scan-feedback" aria-live="polite">
@@ -599,7 +618,9 @@ export default function POS() {
                 <div className="pos-catalog-footer">
                   <Keyboard size={16} />
                   <span>
-                    Scanner setup: keyboard mode with an Enter suffix.
+                    Scanner setup: keyboard mode with{" "}
+                    {data.settings.scanner_suffix === "tab" ? "Tab" : "Enter"}{" "}
+                    ending.
                   </span>
                 </div>
               </section>
@@ -1169,16 +1190,27 @@ export default function POS() {
             <div className="sale-receipt-actions">
               <button
                 className="btn primary"
-                onClick={() =>
-                  perform(
-                    "receipt.print",
-                    { id: completed.id, change: completed.change },
-                    "Receipt sent to printer",
-                  ).catch(() => {})
-                }
+                disabled={printing}
+                onClick={async () => {
+                  if (printLock.current) return;
+                  printLock.current = true;
+                  setPrinting(true);
+                  try {
+                    await perform(
+                      "receipt.print",
+                      { id: completed.id, change: completed.change },
+                      "Receipt sent to printer",
+                    );
+                  } catch {
+                    // Keep the saved bill open so printing can be retried.
+                  } finally {
+                    printLock.current = false;
+                    setPrinting(false);
+                  }
+                }}
               >
                 <Printer size={18} />
-                Print receipt
+                {printing ? "Printing…" : "Print receipt"}
               </button>
               <button
                 className="btn"

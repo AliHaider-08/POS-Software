@@ -20,6 +20,7 @@ import {
 import type { Row } from "../../shared/types";
 import CustomerKhata from "./CustomerKhata";
 import { displayDate } from "../../shared/display";
+import SupplierDues from "../components/SupplierDues";
 
 const status = (loan: Row) =>
   !loan.balance
@@ -45,8 +46,20 @@ export default function Udhar() {
         >
           Money loans
         </button>
+        <button
+          className={tab === "other" ? "active" : ""}
+          onClick={() => setTab("other")}
+        >
+          Other money loans
+        </button>
       </div>
-      {tab === "customers" ? <CustomerKhata /> : <MoneyLoans />}
+      {tab === "customers" ? (
+        <CustomerKhata />
+      ) : tab === "loans" ? (
+        <SupplierDues />
+      ) : (
+        <MoneyLoans />
+      )}
     </>
   );
 }
@@ -78,8 +91,8 @@ function MoneyLoans() {
   return (
     <>
       <PageHeading
-        title="Udhar / Loans"
-        subtitle="Saleem Super Store company lending, repayments, and outstanding loan balances."
+        title="Other money loans"
+        subtitle="Separate cash lending and borrowing. Supplier purchase dues are in Money loans."
         actions={
           <button className="btn primary" onClick={() => setAdd(true)}>
             <Plus size={17} />

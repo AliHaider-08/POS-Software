@@ -538,12 +538,14 @@ test("Udhar loans, repayment validation, filters, history and persistence", asyn
   await page
     .getByRole("button", { name: "Udhar / Loans", exact: true })
     .click();
-  await page.getByRole("button", { name: "Money loans", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Other money loans", exact: true })
+    .click();
   await expect(
     page.getByRole("button", { name: "Purchases", exact: true }),
   ).toHaveCount(0);
   await expect(
-    page.getByRole("heading", { name: "Udhar / Loans", exact: true }),
+    page.getByRole("heading", { name: "Other money loans", exact: true }),
   ).toBeVisible();
   const cashBefore = (await call("cash")).available;
   await page.getByRole("button", { name: "New udhar", exact: true }).click();
@@ -634,7 +636,9 @@ test("Udhar loans, repayment validation, filters, history and persistence", asyn
   await page
     .getByRole("button", { name: "Udhar / Loans", exact: true })
     .click();
-  await page.getByRole("button", { name: "Money loans", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Other money loans", exact: true })
+    .click();
   await expect(
     page
       .getByRole("row")
@@ -857,7 +861,9 @@ test("daily customer khata, monthly income, repayments, separate company loans a
   const customer = (await call("customers")).find(
     (c: any) => c.name === "Rashid Monthly",
   );
-  await page.getByRole("button", { name: "Money loans", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Other money loans", exact: true })
+    .click();
   await page.getByRole("button", { name: "New udhar", exact: true }).click();
   modal = page.getByRole("dialog");
   await expect(modal.getByLabel("Customer khata (optional)")).toHaveCount(0);
