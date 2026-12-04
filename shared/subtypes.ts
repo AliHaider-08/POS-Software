@@ -1,4 +1,5 @@
 // Starting suggestions only. Names, sizes and selling units remain editable.
+import { getCleaningProductSuggestions, getCleaningProfile } from "./cleaning";
 type CategoryProfile =
   | "drinks"
   | "dairy"
@@ -10,6 +11,7 @@ type CategoryProfile =
   | "personal"
   | "cleaning"
   | "household"
+  | "stationery"
   | "grocery";
 const weightSizes = ["250 g", "500 g", "1 kg", "3 kg", "5 kg"];
 const liquidSizes = ["250 mL", "500 mL", "1 L", "3 L", "5 L"];
@@ -28,6 +30,7 @@ const drinkSizes = [
 
 function categoryProfile(name: string): CategoryProfile | undefined {
   const category = name.trim().toLowerCase();
+  if (/\bstationery\b/.test(category)) return "stationery";
   if (/drink|beverage/.test(category)) return "drinks";
   if (/dairy/.test(category)) return "dairy";
   if (/sweet|mithai/.test(category)) return "sweets";
@@ -45,6 +48,50 @@ function categoryProfile(name: string): CategoryProfile | undefined {
 
 export function getCategoryProductSuggestions(categoryName: string): string[] {
   switch (categoryProfile(categoryName)) {
+    case "stationery":
+      return [
+        "Ballpoint pen",
+        "Pencil",
+        "Notebook",
+        "Eraser",
+        "Sharpener",
+        "Ruler",
+        "Gel pen",
+        "Fountain pen",
+        "Ink refill",
+        "Marker",
+        "Highlighter",
+        "Whiteboard marker",
+        "Register",
+        "Diary",
+        "Drawing book",
+        "Copy paper",
+        "Coloured paper",
+        "Chart paper",
+        "Sticky notes",
+        "Envelope",
+        "File folder",
+        "Clipboard",
+        "Stapler",
+        "Staples",
+        "Paper clips",
+        "Binder clips",
+        "Paper punch",
+        "Glue stick",
+        "Liquid glue",
+        "Adhesive tape",
+        "Scissors",
+        "Correction pen",
+        "Correction tape",
+        "Colour pencils",
+        "Crayons",
+        "Watercolours",
+        "Oil pastels",
+        "Paint brush",
+        "Geometry box",
+        "Pencil case",
+        "Calculator",
+      ];
     case "drinks":
       return ["7UP", "Pepsi", "Coca-Cola", "Sprite", "Juice", "Mineral water"];
     case "dairy":
@@ -83,14 +130,7 @@ export function getCategoryProductSuggestions(categoryName: string): string[] {
         "Face wash",
       ];
     case "cleaning":
-      return [
-        "Washing powder",
-        "Laundry liquid",
-        "Dishwashing liquid",
-        "Floor cleaner",
-        "Bleach",
-        "Cleaning sponge",
-      ];
+      return getCleaningProductSuggestions();
     // Some stores group pantry staples under Household Items.
     case "household":
       return [
@@ -122,6 +162,16 @@ export function getCategoryProductSuggestions(categoryName: string): string[] {
 
 export function categorySubtypeDefaults(name: string): string[] {
   switch (categoryProfile(name)) {
+    case "stationery":
+      return [
+        "Single",
+        "Pack of 6",
+        "Pack of 12",
+        "Box",
+        "Small",
+        "Medium",
+        "Large",
+      ];
     case "drinks":
       return [...drinkSizes];
     case "dairy":
@@ -190,12 +240,35 @@ function productMeasure(
 ): "weight" | "liquid" | "count" | undefined {
   const product = productName.trim().toLowerCase();
   const category = categoryProfile(categoryName);
+  if (category === "stationery") return "count";
+  if (
+    (category === "grocery" || category === "household") &&
+    /\b(tea|coffee|nuts|dry fruits)\b/.test(product)
+  )
+    return "weight";
+  const cleaning = getCleaningProfile(categoryName, productName);
+  if (cleaning) return cleaning.measure;
+  if (category === "personal" && /\b(soap|toothpaste)\b/.test(product))
+    return "count";
+  if (
+    category === "dairy" &&
+    /\b(powder|yogurt|yoghurt|butter|cheese)\b/.test(product)
+  )
+    return "weight";
+  if (category === "dairy" && /\bcream\b/.test(product)) return "liquid";
+  if (category === "frozen" && /\bice cream\b/.test(product))
+    return /\b(cone|bar|stick|cup)\b/.test(product) ? "count" : "liquid";
+  if (category === "bakery" && /\b(cake|biscuits|rusk)\b/.test(product))
+    return "weight";
+  if (category === "snacks" && /\b(loose|bulk|weighed)\b/.test(product))
+    return "weight";
   if (
     /\b(rice|sugar|flour|atta|ghee|pulses|daal|dal|lentils|salt|spices|cheeni|chawal)\b/.test(
       product,
     )
   )
     return "weight";
+  if (/\b(powder)\b/.test(product)) return "weight";
   if (
     /\b(oil|milk|lassi|juice|water|bleach|liquid|shampoo|lotion|face wash)\b/.test(
       product,
@@ -207,7 +280,7 @@ function productMeasure(
   if (category === "chicken" || category === "sweets") return "weight";
   if (
     category === "dairy" &&
-    /\b(yogurt|yoghurt|butter|cheese|cream)\b/.test(product)
+    /\b(yogurt|yoghurt|butter|cheese)\b/.test(product)
   )
     return "weight";
   if (category === "cleaning" && /\b(cleaner|dishwash)\b/.test(product))
@@ -235,6 +308,111 @@ export function getProductSizeSuggestions(
   const category = categoryProfile(categoryName);
   const product = productName.trim().toLowerCase();
   if (!product) return categorySubtypeDefaults(categoryName);
+  const cleaning = getCleaningProfile(categoryName, productName);
+  if (cleaning) return [...cleaning.sizes];
+  if (category === "dairy") {
+    if (/\bpowder\b/.test(product))
+      return ["100 g", "250 g", "400 g", "500 g", "1 kg"];
+    if (/\b(butter|cheese)\b/.test(product))
+      return ["100 g", "200 g", "250 g", "500 g", "1 kg"];
+    if (/\b(yogurt|yoghurt)\b/.test(product))
+      return ["200 g", "500 g", "1 kg", "2 kg"];
+    if (/\bcream\b/.test(product))
+      return ["100 mL", "200 mL", "250 mL", "500 mL", "1 L"];
+    if (/\b(milk|lassi)\b/.test(product))
+      return ["250 mL", "500 mL", "1 L", "2 L"];
+  }
+  if (category === "frozen") {
+    if (/\bice cream\b/.test(product))
+      return /\b(cone|bar|stick|cup)\b/.test(product)
+        ? ["Single", "Pack of 4", "Pack of 6", "Pack of 12"]
+        : ["100 mL", "250 mL", "500 mL", "1 L", "2 L"];
+    if (/\bparatha\b/.test(product))
+      return ["Pack of 5", "Pack of 10", "400 g", "500 g", "1 kg"];
+    if (/\b(samosa|kebab)\b/.test(product))
+      return ["Pack of 6", "Pack of 12", "Pack of 24", "500 g", "1 kg"];
+    return ["250 g", "500 g", "1 kg", "2 kg", "Pack of 6", "Pack of 12"];
+  }
+  if (category === "bakery") {
+    if (/\bbread\b/.test(product))
+      return ["Small", "Large", "400 g", "600 g", "800 g", "Loaf"];
+    if (/\b(buns?|patties)\b/.test(product))
+      return ["Single", "Pack of 4", "Pack of 6", "Half dozen", "Dozen"];
+    if (/\bcake\b/.test(product))
+      return ["Small", "Large", "Slice", "500 g", "1 kg", "2 kg", "Box"];
+    if (/\b(rusk|biscuits)\b/.test(product))
+      return ["200 g", "250 g", "400 g", "500 g", "1 kg", "Box"];
+  }
+  if (category === "snacks") {
+    if (/\b(nimko|nuts|chickpeas)\b/.test(product))
+      return [
+        "100 g",
+        "250 g",
+        "500 g",
+        "1 kg",
+        "Small packet",
+        "Large packet",
+      ];
+    if (/\bchocolate\b/.test(product))
+      return ["Single", "Small", "Large", "50 g", "100 g", "200 g", "Box"];
+  }
+  if (category === "stationery") {
+    if (
+      /\b(colou?r pencils?|crayons?|watercolou?rs?|oil pastels?)\b/.test(
+        product,
+      )
+    )
+      return [
+        "6 colours",
+        "12 colours",
+        "24 colours",
+        "36 colours",
+        "48 colours",
+      ];
+    if (/\b(notebook|register|diary|drawing book)\b/.test(product))
+      return [
+        "40 pages",
+        "80 pages",
+        "100 pages",
+        "200 pages",
+        "A4",
+        "A5",
+        "Small",
+        "Large",
+      ];
+    if (/\b(copy paper|colou?red paper)\b/.test(product))
+      return ["A4", "A3", "Legal", "100 sheets", "500 sheets"];
+    if (/\b(ruler)\b/.test(product))
+      return ["15 cm", "30 cm", "Pack of 6", "Pack of 12"];
+    if (/\b(glue)\b/.test(product))
+      return ["8 g", "15 g", "20 g", "40 g", "50 mL", "100 mL", "250 mL"];
+    if (
+      /\b(pen|marker|highlighter|ink refill)\b/.test(product) &&
+      !/\bcorrection\b/.test(product)
+    )
+      return [
+        "Blue",
+        "Black",
+        "Red",
+        "Green",
+        "Single",
+        "Pack of 6",
+        "Pack of 12",
+        "Box",
+      ];
+    if (/\bpencil\b/.test(product) && !/\bcase\b/.test(product))
+      return [
+        "HB",
+        "2B",
+        "4B",
+        "6B",
+        "Single",
+        "Pack of 6",
+        "Pack of 12",
+        "Box",
+      ];
+    return categorySubtypeDefaults(categoryName);
+  }
   if (category === "drinks") return [...drinkSizes];
   if (category === "personal") {
     if (/\b(soap|toothpaste)\b/.test(product))
@@ -243,6 +421,8 @@ export function getProductSizeSuggestions(
       return ["50 mL", "100 mL", "200 mL", "400 mL", "500 mL", "1 L"];
   }
   if (category === "chicken") return categorySubtypeDefaults(categoryName);
+  if (category === "sweets")
+    return ["250 g", "500 g", "1 kg", "2 kg", "Box", "Piece"];
   if (
     category === "cleaning" &&
     productMeasure(categoryName, product) === "weight"

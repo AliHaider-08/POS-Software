@@ -552,7 +552,7 @@ export function receiptHTML(sale: Row) {
 <style>
   @page { margin: 3mm; }
   * { box-sizing: border-box; font-weight: inherit; }
-  body { --receipt-logo: url("${logo}"); width: ${width - 6}mm; margin: 0 auto; color: #000; font: 800 11px/1.45 'Segoe UI', Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { --receipt-logo: url("${logo}"); width: ${width - 6}mm; max-width: 100%; margin: 0 auto; color: #000; font: 800 11px/1.45 'Segoe UI', Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .receipt { position: relative; isolation: isolate; }
   .receipt-logo, .receipt-watermark { background: var(--receipt-logo) center / contain no-repeat; }
   .receipt-watermark { position: absolute; top: 43mm; left: 6%; width: 88%; aspect-ratio: 3 / 2; opacity: .055; filter: grayscale(1); pointer-events: none; z-index: -1; }
@@ -603,7 +603,7 @@ export function receiptHTML(sale: Row) {
   <div><dt>Customer</dt><dd>${e(sale.customer || "Walk-in customer")}</dd></div>
 </dl>
 <table aria-label="Purchased products"><thead><tr><th>Product</th><th>Amount</th></tr></thead><tbody>
-${sale.items.map((i: Row) => `<tr><td><span class="item-name">${e(i.product_name)}</span><span class="item-detail">${i.quantity / 1000} &times; ${m(i.unit_price)}${i.discount ? `<br>Discount ${m(i.discount)}` : ""}</span></td><td class="amount">${m(i.total)}</td></tr>`).join("\n")}
+${sale.items.map((i: Row) => `<tr><td><span class="item-name">${e(i.product_name)}</span><span class="item-detail">${i.quantity / 1000}${i.unit ? ` ${e(i.unit === "Kilogram" ? "kg" : i.unit)}` : ""} &times; ${m(i.unit_price)}${i.discount ? `<br>Discount ${m(i.discount)}` : ""}</span></td><td class="amount">${m(i.total)}</td></tr>`).join("\n")}
 </tbody></table>
 <section class="settlement" aria-label="Payment summary">
   <div class="totals">

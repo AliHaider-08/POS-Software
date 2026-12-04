@@ -35,6 +35,8 @@ import {
   useData,
 } from "../lib";
 import type { Row } from "../../shared/types";
+import { isWeighedChicken } from "../../shared/chicken";
+import { quantityStep, unitBasis } from "../../shared/selling";
 function StockReceiptForm({
   catalog,
   suppliers,
@@ -49,14 +51,23 @@ function StockReceiptForm({
   const [paid, setPaid] = useState("0");
   const [paymentTerms, setPaymentTerms] = useState("credit");
   const total = lines.reduce(
-    (s, l) => s + Math.round((l.quantity * l.unit_cost) / 1000),
+    (s, l) =>
+      s + (l.total_cost ?? Math.round((l.quantity * l.unit_cost) / 1000)),
     0,
   );
   const paymentValue =
     paymentTerms === "cash" ? (total / 100).toFixed(2) : paid;
   const paidAmount = Math.round(Number(paymentValue || 0) * 100);
   function update(index: number, patch: Row) {
-    setLines(lines.map((l, i) => (i === index ? { ...l, ...patch } : l)));
+    setLines(
+      lines.map((l, i) => {
+        if (i !== index) return l;
+        const next = { ...l, ...patch };
+        if (next.total_cost !== undefined && next.quantity > 0)
+          next.unit_cost = Math.round((next.total_cost * 1000) / next.quantity);
+        return next;
+      }),
+    );
   }
   return (
     <Modal
@@ -82,6 +93,9 @@ function StockReceiptForm({
                 product_id: l.product_id,
                 quantity: l.quantity,
                 unit_cost: l.unit_cost,
+                ...(l.total_cost !== undefined
+                  ? { total_cost: l.total_cost }
+                  : {}),
                 expiry_date: l.expiry_date || null,
               })),
               request_id: requestId,
@@ -128,6 +142,10 @@ function StockReceiptForm({
                     expiry_date: "",
                     expiry_tracking: p.expiry_tracking,
                     unit: p.unit,
+                    chicken: isWeighedChicken(p.category, p.unit),
+                    ...(isWeighedChicken(p.category, p.unit)
+                      ? { total_cost: p.purchase_price }
+                      : {}),
                   },
                 ]);
             }}
@@ -149,7 +167,7 @@ function StockReceiptForm({
                     <tr>
                       <th>Product</th>
                       <th>Quantity</th>
-                      <th>Cost per unit (PKR)</th>
+                      <th>Purchase cost (PKR)</th>
                       <th>Expiry date</th>
                       <th>Total</th>
                       <th />
@@ -161,15 +179,17 @@ function StockReceiptForm({
                         <td>
                           <b>{l.name}</b>
                           <small className="purchase-unit">
-                            Quantity in {l.unit}
+                            {l.chicken
+                              ? "Daily chicken purchase · weight in kg"
+                              : `Quantity in ${l.unit}`}
                           </small>
                         </td>
                         <td>
                           <input
                             aria-label={`Purchase quantity ${i + 1}`}
                             type="number"
-                            min="0.001"
-                            step="0.001"
+                            min={quantityStep(l.unit)}
+                            step={quantityStep(l.unit)}
                             value={l.quantity / 1000}
                             required
                             onChange={(e) =>
@@ -182,21 +202,92 @@ function StockReceiptForm({
                           />
                         </td>
                         <td>
-                          <input
-                            aria-label={`Purchase cost ${i + 1}`}
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            value={l.unit_cost / 100}
-                            required
-                            onChange={(e) =>
-                              update(i, {
-                                unit_cost: Math.round(
-                                  Number(e.target.value) * 100,
-                                ),
-                              })
-                            }
-                          />
+                          {l.chicken ? (
+                            <>
+                              <label className="field">
+                                <span>Enter purchase cost as</span>
+                                <select
+                                  aria-label={`Chicken purchase pricing ${i + 1}`}
+                                  value={
+                                    l.total_cost !== undefined
+                                      ? "total"
+                                      : "rate"
+                                  }
+                                  onChange={(e) =>
+                                    update(i, {
+                                      total_cost:
+                                        e.target.value === "total"
+                                          ? Math.round(
+                                              (l.quantity * l.unit_cost) / 1000,
+                                            )
+                                          : undefined,
+                                    })
+                                  }
+                                >
+                                  <option value="total">
+                                    Total cost for this weight
+                                  </option>
+                                  <option value="rate">Cost per kg</option>
+                                </select>
+                              </label>
+                              <label className="field">
+                                <span>
+                                  {l.total_cost !== undefined
+                                    ? "Total purchase cost (PKR)"
+                                    : "Purchase cost per kg (PKR)"}
+                                </span>
+                                <input
+                                  aria-label={`Chicken purchase cost ${i + 1}`}
+                                  type="number"
+                                  min="0"
+                                  max="1000000000"
+                                  step="0.01"
+                                  required
+                                  value={(l.total_cost ?? l.unit_cost) / 100}
+                                  onChange={(e) =>
+                                    update(
+                                      i,
+                                      l.total_cost !== undefined
+                                        ? {
+                                            total_cost: Math.round(
+                                              Number(e.target.value) * 100,
+                                            ),
+                                          }
+                                        : {
+                                            unit_cost: Math.round(
+                                              Number(e.target.value) * 100,
+                                            ),
+                                          },
+                                    )
+                                  }
+                                />
+                                <small>
+                                  {money(l.unit_cost)} per kg · selling price is
+                                  set separately in Products.
+                                </small>
+                              </label>
+                            </>
+                          ) : (
+                            <input
+                              aria-label={`Purchase cost ${i + 1}`}
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={l.unit_cost / 100}
+                              required
+                              onChange={(e) =>
+                                update(i, {
+                                  unit_cost: Math.round(
+                                    Number(e.target.value) * 100,
+                                  ),
+                                })
+                              }
+                            />
+                          )}
+                          <small className="purchase-cost-basis">
+                            Cost per {unitBasis(l.unit)}; multiplied by the
+                            quantity.
+                          </small>
                         </td>
                         <td>
                           <input
@@ -210,7 +301,10 @@ function StockReceiptForm({
                           />
                         </td>
                         <td>
-                          {money(Math.round((l.quantity * l.unit_cost) / 1000))}
+                          {money(
+                            l.total_cost ??
+                              Math.round((l.quantity * l.unit_cost) / 1000),
+                          )}
                         </td>
                         <td>
                           <button

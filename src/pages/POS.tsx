@@ -23,6 +23,9 @@ import {
 import { create } from "zustand";
 import type { Row } from "../../shared/types";
 import { isScanTerminator } from "../../shared/devices";
+import { isWeighedChicken } from "../../shared/chicken";
+import { quantityStep } from "../../shared/selling";
+import ChickenSaleDialog from "../components/ChickenSaleDialog";
 import {
   api,
   Badge,
@@ -123,6 +126,7 @@ export default function POS() {
     quantity: number;
   } | null>(null);
   const [editPrices, setEditPrices] = useState(false);
+  const [chicken, setChicken] = useState<Row | null>(null);
   const scan = useRef<HTMLInputElement>(null);
   const billLines = useRef<HTMLDivElement>(null);
   const scannedLine = useRef<HTMLDivElement>(null);
@@ -130,7 +134,14 @@ export default function POS() {
   const customerInput = useRef<HTMLSelectElement>(null);
   const checkoutLock = useRef(false);
   const printLock = useRef(false);
-  const modalOpen = !!(held || hold || cancel || completed || openRegister);
+  const modalOpen = !!(
+    held ||
+    hold ||
+    cancel ||
+    completed ||
+    openRegister ||
+    chicken
+  );
   useEffect(() => {
     if (user && cart.owner_id !== user.id) {
       cart.clear();
@@ -261,6 +272,11 @@ export default function POS() {
       return;
     }
     // Read the current bill so consecutive scans cannot use an older render.
+    if (isWeighedChicken(p.category, p.unit)) {
+      setChicken(p);
+      setQuery("");
+      return;
+    }
     const current = useCart.getState();
     const existing = current.items.find((i) => i.product_id === p.id);
     const quantity = existing
@@ -727,13 +743,32 @@ export default function POS() {
                                   ? ` · Discount ${money(line.discount)}`
                                   : ""}
                               </small>
+                              {product &&
+                                isWeighedChicken(
+                                  product.category,
+                                  product.unit,
+                                ) && (
+                                  <button
+                                    type="button"
+                                    className="text-btn"
+                                    aria-label={`Weight / amount for ${product.name}`}
+                                    onClick={() => setChicken(product)}
+                                  >
+                                    Weight / amount
+                                  </button>
+                                )}
                             </div>
                             <div className="quantity-stepper">
                               <button
                                 aria-label={`Decrease ${product?.name}`}
                                 onClick={() =>
                                   change(line.product_id, {
-                                    quantity: Math.max(1, line.quantity - 1000),
+                                    quantity: Math.max(
+                                      Number(
+                                        quantityStep(product?.unit || "Piece"),
+                                      ) * 1000,
+                                      line.quantity - 1000,
+                                    ),
                                   })
                                 }
                               >
@@ -742,13 +777,15 @@ export default function POS() {
                               <input
                                 aria-label={`Quantity for ${product?.name}`}
                                 type="number"
-                                min="0.001"
-                                step="0.001"
+                                min={quantityStep(product?.unit || "Piece")}
+                                step={quantityStep(product?.unit || "Piece")}
                                 value={line.quantity / 1000}
                                 onChange={(e) =>
                                   change(line.product_id, {
                                     quantity: Math.max(
-                                      1,
+                                      Number(
+                                        quantityStep(product?.unit || "Piece"),
+                                      ) * 1000,
                                       Math.round(Number(e.target.value) * 1000),
                                     ),
                                   })
@@ -1054,6 +1091,39 @@ export default function POS() {
             </div>
           </Form>
         </Modal>
+      )}
+      {chicken && (
+        <ChickenSaleDialog
+          product={chicken}
+          line={cart.items.find((line) => line.product_id === chicken.id)}
+          canPrice={!!canPrice}
+          onClose={() => setChicken(null)}
+          onApply={(quantity, rate) => {
+            const current = useCart.getState();
+            const existing = current.items.find(
+              (line) => line.product_id === chicken.id,
+            );
+            current.set({
+              items: existing
+                ? current.items.map((line) =>
+                    line.product_id === chicken.id
+                      ? { ...line, quantity, unit_price: rate }
+                      : line,
+                  )
+                : [
+                    ...current.items,
+                    {
+                      product_id: chicken.id,
+                      quantity,
+                      unit_price: rate,
+                      discount: 0,
+                    },
+                  ],
+            });
+            setLastScan({ id: chicken.id, name: chicken.name, quantity });
+            setChicken(null);
+          }}
+        />
       )}
       {cancel && (
         <Confirm

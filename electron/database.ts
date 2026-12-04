@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { migrateSecurity } from "./security-migration";
 import { categorySubtypeDefaults } from "../shared/subtypes";
-export const DATABASE_VERSION = 11;
+export const DATABASE_VERSION = 12;
 export const PRODUCT_FAMILY_TRIGGERS = [
   "guard_product_family_insert",
   "guard_product_family_update",
@@ -357,6 +357,17 @@ export function openDatabase(filename: string): DB {
           ]),
         );
         db.prepare("INSERT INTO schema_migrations(version) VALUES(11)").run();
+      })();
+    if ((current.version || 0) < 12)
+      db.transaction(() => {
+        // Preserve an existing category's custom suggestions and archived status.
+        db.prepare(
+          "INSERT OR IGNORE INTO categories(name,subtype_suggestions) VALUES(?,?)",
+        ).run(
+          "Stationery",
+          JSON.stringify(categorySubtypeDefaults("Stationery")),
+        );
+        db.prepare("INSERT INTO schema_migrations(version) VALUES(12)").run();
       })();
     if (db.pragma("quick_check(1)", { simple: true }) !== "ok")
       throw new Error(

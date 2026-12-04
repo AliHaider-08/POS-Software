@@ -7,6 +7,57 @@ import {
 } from "../shared/subtypes";
 
 describe("category and product suggestions", () => {
+  it("offers stationery supplies with relevant sizes and count-based selling", () => {
+    const products = getCategoryProductSuggestions("Stationery");
+    expect(products).toEqual(
+      expect.arrayContaining([
+        "Ballpoint pen",
+        "Pencil",
+        "Notebook",
+        "Eraser",
+        "Copy paper",
+        "File folder",
+        "Stapler",
+        "Glue stick",
+        "Colour pencils",
+        "Geometry box",
+      ]),
+    );
+    expect(getCategoryProductSuggestions(" Stationery Items ")).toEqual(
+      products,
+    );
+    expect(getProductSizeSuggestions("Stationery", "Ballpoint pen")).toContain(
+      "Blue",
+    );
+    expect(getProductSizeSuggestions("Stationery", "Pencil")).toContain("HB");
+    expect(getProductSizeSuggestions("Stationery", "Notebook")).toContain(
+      "200 pages",
+    );
+    expect(getProductSizeSuggestions("Stationery", "Copy paper")).toContain(
+      "A4",
+    );
+    expect(getProductSizeSuggestions("Stationery", "Ruler")).toContain("30 cm");
+    expect(getProductSizeSuggestions("Stationery", "Glue stick")).toContain(
+      "20 g",
+    );
+    expect(getProductSizeSuggestions("Stationery", "Colour pencils")).toContain(
+      "24 colours",
+    );
+    expect(
+      getProductSizeSuggestions("Stationery", "Correction pen"),
+    ).not.toContain("Blue");
+    expect(
+      getProductSizeSuggestions("Stationery", "Pencil case"),
+    ).not.toContain("HB");
+    for (const product of products) {
+      expect(
+        getProductSizeSuggestions("Stationery", product).length,
+      ).toBeGreaterThan(0);
+      expect(getProductLooseUnit("Stationery", product)).toBe("Piece");
+    }
+    expect(getProductLooseUnit("Stationery", "Oil paint")).toBe("Piece");
+    expect(getProductLooseUnit("Stationery", "Liquid glue")).toBe("Piece");
+  });
   it("offers pantry staples in household and grocery categories", () => {
     for (const category of [
       "Household Items",

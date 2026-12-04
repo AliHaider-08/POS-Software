@@ -114,8 +114,7 @@ async function printHTML(html: string, thermal?: ReceiptDeviceSettings) {
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
-      // The receipt's strict CSP blocks page scripts; enable our layout measurement.
-      javascript: !!thermal,
+      javascript: false,
     },
   });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -125,13 +124,7 @@ async function printHTML(html: string, thermal?: ReceiptDeviceSettings) {
     );
     const options =
       thermal && printer
-        ? receiptPrintOptions(
-            thermal,
-            printer,
-            await win.webContents.executeJavaScript(
-              "document.querySelector('.receipt').getBoundingClientRect().height",
-            ),
-          )
+        ? receiptPrintOptions(thermal, printer)
         : { silent: false, printBackground: true };
     await new Promise<void>((resolve, reject) =>
       win.webContents.print(options, (ok, error) =>
@@ -218,7 +211,8 @@ async function systemAction(action: string, payload: unknown) {
       throw new Error(
         "That printer is no longer available in Windows. Reconnect it and refresh the printer list before saving.",
       );
-    return store.dispatch("devices.save", settings);
+    store.dispatch("devices.save", settings);
+    return V.deviceSetup.parse(store.settings());
   }
   if (action === "devices.testPrint") {
     const settings = V.receiptDevice.parse(payload);

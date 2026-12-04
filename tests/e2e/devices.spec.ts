@@ -21,7 +21,7 @@ test("client laptop device setup, reconnect, test printing and scanner checkout"
   delete env.VITE_DEV_SERVER_URL;
   const app = await electron.launch({
     executablePath: process.env.SALEEM_TEST_ELECTRON,
-    args: [resolve("dist-electron/main.cjs")],
+    args: [resolve(process.env.SALEEM_TEST_ASAR || "dist-electron/main.cjs")],
     env,
   });
   try {
@@ -106,6 +106,29 @@ test("client laptop device setup, reconnect, test printing and scanner checkout"
     await expect(
       page.getByText("Printer and scanner settings saved on this laptop."),
     ).toBeVisible();
+    await expect(
+      page.getByLabel("Saved receipt printer", { exact: true }),
+    ).toContainText("TEST-POS-58");
+    expect((await call("devices.status")).settings).toMatchObject({
+      printer: "TEST-POS-58",
+      receipt_width: "58",
+      receipt_direct_print: true,
+    });
+    await page
+      .getByRole("button", { name: "Business & POS", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "Printer & scanner", exact: true })
+      .click();
+    await expect(
+      page.getByLabel("Receipt printer", { exact: true }),
+    ).toHaveValue("TEST-POS-58");
+    await expect(page.getByLabel("Receipt width", { exact: true })).toHaveValue(
+      "58",
+    );
+    await expect(
+      page.getByLabel("Saved receipt printer", { exact: true }),
+    ).toContainText("TEST-POS-58");
     await page
       .getByRole("button", { name: "Print test receipt", exact: true })
       .click();
@@ -118,8 +141,11 @@ test("client laptop device setup, reconnect, test printing and scanner checkout"
       deviceName: "TEST-POS-58",
       silent: true,
       copies: 1,
-      pageSize: { width: 58000 },
+      usePrinterDefaultPageSize: true,
     });
+    expect(
+      await app.evaluate(() => (globalThis as any).printJobs[0]),
+    ).not.toHaveProperty("pageSize");
     expect(await call("sales")).toHaveLength(0);
     await setPrinters(null);
     await page

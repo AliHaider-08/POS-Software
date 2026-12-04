@@ -48,20 +48,20 @@ describe("client laptop devices", () => {
         resolveReceiptPrinter([printer("USB", 0x80)], "USB"),
       ).toThrow("Offline");
   });
-  it("always prints one copy directly at 58/80 mm, including with legacy dialog settings", () => {
+  it("prints one copy using the selected driver's paper size for both receipt widths", () => {
     const device = printer("POS-58 driver");
     const options = receiptPrintOptions(
       { printer: device.name, receipt_width: "58", receipt_direct_print: true },
       device,
-      200,
     );
     expect(options).toMatchObject({
       deviceName: "POS-58 driver",
       silent: true,
       copies: 1,
-      pageSize: { width: 58000, height: 80000 },
+      usePrinterDefaultPageSize: true,
       margins: { marginType: "none" },
     });
+    expect(options).not.toHaveProperty("pageSize");
     expect(
       receiptPrintOptions(
         {
@@ -70,11 +70,10 @@ describe("client laptop devices", () => {
           receipt_direct_print: false,
         },
         device,
-        5000,
       ),
     ).toMatchObject({
       silent: true,
-      pageSize: { width: 80000, height: 297000 },
+      usePrinterDefaultPageSize: true,
     });
     expect(
       deviceSetup.safeParse({
@@ -107,14 +106,17 @@ describe("client laptop devices", () => {
       const settings = {
         printer: "USB Receipt",
         receipt_width: "58",
-        receipt_direct_print: true,
+        receipt_direct_print: false,
         scanner_suffix: "tab",
         scanner_auto_focus: true,
       };
       store.dispatch("devices.save", settings);
       store.db.close();
       store = new StoreService(openDatabase(filename));
-      expect(store.settings()).toMatchObject(settings);
+      expect(store.settings()).toMatchObject({
+        ...settings,
+        receipt_direct_print: true,
+      });
       expect(store.one("SELECT COUNT(*) AS n FROM sales").n).toBe(0);
       expect(store.one("SELECT COUNT(*) AS n FROM products").n).toBe(0);
       expect(() => store.dispatch("devices.save", settings)).toThrow(

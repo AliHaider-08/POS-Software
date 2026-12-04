@@ -13,6 +13,7 @@ import type { Row, User } from "../shared/types";
 import type { DB } from "./database";
 import { CASHIER_ACTIONS } from "../shared/access";
 import { categorySubtypeDefaults } from "../shared/subtypes";
+import { isWeighedChicken } from "../shared/chicken";
 import {
   khataSummary,
   khataDetail,
@@ -444,7 +445,7 @@ export class StoreService {
       let total = 0;
       for (const item of p.items) {
         const product = this.one(
-          "SELECT * FROM products WHERE id=? AND active=1",
+          "SELECT p.*,c.name AS category,u.name AS unit FROM products p JOIN categories c ON c.id=p.category_id JOIN units u ON u.id=p.unit_id WHERE p.id=? AND p.active=1",
           item.product_id,
         );
         if (!product) throw new Error("Product unavailable.");
@@ -452,7 +453,16 @@ export class StoreService {
           throw new Error(`Expiry date required for ${product.name}.`);
         if (item.expiry_date && item.expiry_date < p.date)
           throw new Error("Expiry cannot precede purchase date.");
-        total += V.rounded(item.unit_cost, item.quantity);
+        if (item.total_cost !== undefined) {
+          if (!isWeighedChicken(product.category, product.unit))
+            throw new Error(
+              "Total purchase cost entry requires a Chicken product sold by Kilogram.",
+            );
+          item.unit_cost = V.money.parse(
+            V.prorate(item.total_cost, 1000, item.quantity),
+          );
+        }
+        total += item.total_cost ?? V.rounded(item.unit_cost, item.quantity);
       }
       if (p.paid > total)
         throw new Error("Paid amount exceeds purchase total.");
@@ -472,6 +482,8 @@ export class StoreService {
         ).lastInsertRowid,
       );
       for (const [index, item] of p.items.entries()) {
+        const lineTotal =
+          item.total_cost ?? V.rounded(item.unit_cost, item.quantity);
         const batch = Number(
           this.run(
             "INSERT INTO product_batches(product_id,purchase_id,batch_number,purchase_date,expiry_date,received,remaining,unit_cost,supplier_id,cost_remaining) VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -484,7 +496,7 @@ export class StoreService {
             item.quantity,
             item.unit_cost,
             p.supplier_id,
-            V.rounded(item.unit_cost, item.quantity),
+            lineTotal,
           ).lastInsertRowid,
         );
         this.run(
@@ -494,7 +506,7 @@ export class StoreService {
           batch,
           item.quantity,
           item.unit_cost,
-          V.rounded(item.unit_cost, item.quantity),
+          lineTotal,
         );
         this.run(
           "UPDATE products SET purchase_price=? WHERE id=?",
@@ -508,7 +520,7 @@ export class StoreService {
           "purchase",
           invoice,
           "",
-          V.rounded(item.unit_cost, item.quantity),
+          lineTotal,
         );
       }
       this.run(
@@ -728,7 +740,10 @@ export class StoreService {
     if (!sale) throw new Error("Invoice not found.");
     return {
       ...sale,
-      items: this.all("SELECT * FROM sale_items WHERE sale_id=?", id),
+      items: this.all(
+        "SELECT i.*,u.name AS unit FROM sale_items i JOIN products p ON p.id=i.product_id JOIN units u ON u.id=p.unit_id WHERE i.sale_id=?",
+        id,
+      ),
       returns: this.all("SELECT * FROM sale_returns WHERE sale_id=?", id),
       settings: this.settings(),
     };
@@ -2106,7 +2121,10 @@ export class StoreService {
       }
       case "devices.save": {
         this.requireAdmin();
-        const settings = V.deviceSetup.parse(payload);
+        const settings = {
+          ...V.deviceSetup.parse(payload),
+          receipt_direct_print: true,
+        };
         return this.db.transaction(() => {
           for (const [key, value] of Object.entries(settings))
             this.run(

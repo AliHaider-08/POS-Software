@@ -56,6 +56,13 @@ export default function DeviceSettings() {
     draft?.printer ? p.name === draft.printer : p.isDefault,
   );
   const missing = !!draft?.printer && !selected;
+  const unsaved = !!(
+    draft &&
+    status &&
+    Object.entries(draft).some(
+      ([key, value]) => value !== status.settings[key as keyof DeviceSetup],
+    )
+  );
   function change(patch: Partial<DeviceSetup>) {
     setDraft((value) => (value ? { ...value, ...patch } : value));
     setResult("");
@@ -66,13 +73,21 @@ export default function DeviceSettings() {
     setError("");
     setResult("");
     try {
-      await api(action, draft);
+      if (action === "devices.save") {
+        const saved = await api<DeviceSetup>(action, draft);
+        setDraft(saved);
+        setStatus((current) =>
+          current ? { ...current, settings: saved } : current,
+        );
+        useApp.getState().refresh();
+      } else {
+        await api(action, draft);
+      }
       setResult(
         action === "devices.save"
           ? "Printer and scanner settings saved on this laptop."
           : "Windows accepted the test print. Check the paper output and margins before using the printer for customers.",
       );
-      if (action === "devices.save") useApp.getState().refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Device operation failed.");
     } finally {
@@ -131,9 +146,7 @@ export default function DeviceSettings() {
                     onChange={(e) =>
                       change({
                         printer: e.target.value,
-                        receipt_direct_print: e.target.value
-                          ? (draft?.receipt_direct_print ?? false)
-                          : false,
+                        receipt_direct_print: true,
                       })
                     }
                   >
@@ -151,6 +164,12 @@ export default function DeviceSettings() {
                     ))}
                   </select>
                 </label>
+                <p className="muted" aria-label="Saved receipt printer">
+                  Saved receipt printer:{" "}
+                  {status?.settings.printer || "Windows default printer"}.
+                  {unsaved &&
+                    " You have unsaved device changes. Select Save device settings to use them for bills."}
+                </p>
                 <div
                   className={`device-status ${missing || !selected || selected.problem ? "device-warning" : ""}`}
                   role="status"
@@ -193,9 +212,10 @@ export default function DeviceSettings() {
                 </label>
                 <p className="muted">
                   Print receipt sends one copy directly to this printer without
-                  a print dialog. Choose your receipt printer above, or use the
-                  Windows default printer. Reports keep their normal print
-                  dialog.
+                  a print dialog, using its paper size from Windows Printing
+                  preferences. Match that size to your receipt roll. Choose your
+                  receipt printer above, or use the Windows default printer.
+                  Reports keep their normal print dialog.
                 </p>
                 <button
                   type="button"

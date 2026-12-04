@@ -9,10 +9,23 @@ import {
   Wallet,
 } from "lucide-react";
 import { isScanTerminator } from "../../shared/devices";
+import { isChickenCategory } from "../../shared/chicken";
+import {
+  sellingRecommendation,
+  quantityStep,
+  unitBasis,
+} from "../../shared/selling";
+import {
+  cleaningVariant,
+  cleaningVariantSelection,
+  getCleaningProfile,
+  getCleaningTypeSuggestions,
+} from "../../shared/cleaning";
 import {
   getCategoryProductSuggestions,
   getProductSizeSuggestions,
   getProductLooseUnit,
+  categorySubtypeDefaults,
 } from "../../shared/subtypes";
 import { day, Field, money, qty } from "../lib";
 
@@ -39,8 +52,9 @@ export default function ProductFormFields({
   const root = useRef<HTMLDivElement>(null);
   const [activeSection, setActiveSection] = useState("product");
   const [showAllNames, setShowAllNames] = useState(false);
+  const [otherName, setOtherName] = useState(false);
   const [moreOptions, setMoreOptions] = useState(
-    !!edit.id || !!edit.brand || !!edit.description,
+    !!edit.id || !!edit.description,
   );
   const [sellingPrice, setSellingPrice] = useState(
     String((edit.selling_price || 0) / 100),
@@ -116,7 +130,20 @@ export default function ProductFormFields({
   const category = data.categories.find(
     (c: Row) => c.id === Number(edit.category_id),
   );
+  const chickenCategory = isChickenCategory(category?.name || "");
   const productName = edit.family_name || edit.name || "";
+  const brandNames = unique(
+    data.products.map((product: Row) => product.brand || ""),
+  ).sort((a, b) => a.localeCompare(b));
+  const cleaningProfile = getCleaningProfile(category?.name || "", productName);
+  const cleaningTypes = getCleaningTypeSuggestions(
+    category?.name || "",
+    productName,
+  );
+  const cleaningSelection = cleaningVariantSelection(
+    edit.variant || "",
+    cleaningTypes,
+  );
   const selectedUnit = data.units.find(
     (u: Row) => u.id === Number(edit.unit_id),
   )?.name;
@@ -132,6 +159,16 @@ export default function ProductFormFields({
   const saleMode =
     edit.selling_mode ??
     (measuredUnits.includes(selectedUnit) ? "loose" : "packaged");
+  const recommendation = sellingRecommendation(
+    category?.name || "",
+    productName,
+    edit.variant || "",
+    edit.selling_mode_automatic === false ? saleMode : undefined,
+  );
+  const productSizes = getProductSizeSuggestions(
+    category?.name || "",
+    productName,
+  );
   const names = category
     ? unique([
         ...data.products
@@ -143,6 +180,11 @@ export default function ProductFormFields({
   const categorySizes = (category?.subtype_suggestions || []).filter(
     (size: string) => {
       if (!productName.trim()) return true;
+      if (
+        productName.trim() &&
+        categorySubtypeDefaults(category.name).includes(size)
+      )
+        return productSizes.includes(size);
       if (looseUnit === "Kilogram")
         return /\b(?:kg|g|gram|kilogram)s?\b/i.test(size);
       if (looseUnit === "Litre")
@@ -160,23 +202,33 @@ export default function ProductFormFields({
                 productName.trim().toLowerCase(),
           )
           .map((p: Row) => p.variant),
-        ...getProductSizeSuggestions(category.name, productName),
+        ...productSizes,
         ...categorySizes,
       ])
     : [];
   const patch = (value: Row) => onChange({ ...edit, ...value });
+  useEffect(() => {
+    if (!edit.id && category && edit.unit_automatic !== false) {
+      const nextUnit = unitId(recommendation.unit);
+      if (
+        nextUnit &&
+        (nextUnit !== edit.unit_id || recommendation.mode !== saleMode)
+      )
+        patch({
+          selling_mode: recommendation.mode,
+          unit_id: nextUnit,
+          unit_automatic: true,
+        });
+    }
+  }, [
+    edit.category_id,
+    productName,
+    edit.variant,
+    edit.selling_mode_automatic,
+  ]);
   const unitId = (name: string) =>
     data.units.find((u: Row) => u.name === name)?.id;
   function chooseName(name: string, resetVariant = true) {
-    const recommendedUnit = getProductLooseUnit(category?.name || "", name);
-    const automaticUnit =
-      !edit.id && edit.unit_automatic && saleMode === "loose"
-        ? unitId(
-            recommendedUnit && recommendedUnit !== "Piece"
-              ? recommendedUnit
-              : selectedUnit || "Kilogram",
-          )
-        : undefined;
     patch({
       name,
       family_name: name,
@@ -187,7 +239,6 @@ export default function ProductFormFields({
           productName !== name))
         ? { variant: "", suggested_variant: undefined }
         : {}),
-      ...(automaticUnit ? { unit_id: automaticUnit } : {}),
     });
   }
   function chooseMode(mode: string) {
@@ -202,6 +253,7 @@ export default function ProductFormFields({
       selling_mode: mode,
       unit_id: unitId(nextUnit),
       unit_automatic: true,
+      selling_mode_automatic: false,
     });
   }
   const openingQuantity = edit.id
@@ -272,7 +324,11 @@ export default function ProductFormFields({
               <span>1</span>
               <div>
                 <h3>Category &amp; product</h3>
-                <p>Start with a category and product name.</p>
+                <p>
+                  {chickenCategory
+                    ? "Choose a category and chicken product name."
+                    : "Choose a category, product name and company or brand."}
+                </p>
               </div>
             </div>
             <div className="form-grid">
@@ -289,19 +345,28 @@ export default function ProductFormFields({
                     const changed =
                       !!edit.category_id &&
                       Number(event.target.value) !== Number(edit.category_id);
+                    const nextCategory = data.categories.find(
+                      (c: Row) => c.id === Number(event.target.value),
+                    );
+                    const chicken = isChickenCategory(nextCategory?.name || "");
                     patch({
                       category_id: Number(event.target.value),
+                      ...(!edit.id && changed && otherName
+                        ? { name: "", family_name: "" }
+                        : {}),
                       ...(!edit.id && changed
                         ? {
                             variant: "",
                             suggested_variant: undefined,
-                            selling_mode: "packaged",
-                            unit_id: unitId("Piece"),
+                            selling_mode: chicken ? "loose" : "packaged",
+                            unit_id: unitId(chicken ? "Kilogram" : "Piece"),
                             unit_automatic: true,
+                            selling_mode_automatic: true,
                           }
                         : {}),
                     });
                     setShowAllNames(false);
+                    setOtherName(false);
                   }}
                 >
                   <option value="">Select category</option>
@@ -319,17 +384,18 @@ export default function ProductFormFields({
                   Product name <b>*</b>
                 </span>
                 <input
-                  name="name"
+                  name={otherName ? undefined : "name"}
                   aria-label="Product name"
-                  list="product-family-names"
-                  required
+                  list={otherName ? undefined : "product-family-names"}
+                  required={!otherName}
+                  readOnly={otherName}
                   maxLength={200}
                   placeholder={
                     category
                       ? `Enter a product in ${category.name}`
                       : "Choose a category to see examples"
                   }
-                  value={productName}
+                  value={otherName ? "Other" : productName}
                   onChange={(event) => chooseName(event.target.value, false)}
                 />
                 <datalist id="product-family-names">
@@ -338,8 +404,59 @@ export default function ProductFormFields({
                   ))}
                 </datalist>
               </label>
+              {otherName && (
+                <label className="field span-2">
+                  <span>
+                    Custom product name <b>*</b>
+                  </span>
+                  <input
+                    id="custom-product-name"
+                    name="name"
+                    aria-label="Custom product name"
+                    maxLength={200}
+                    required
+                    autoFocus
+                    placeholder={`Enter the product name for ${category?.name || "this category"}`}
+                    value={productName}
+                    onChange={(event) => chooseName(event.target.value, false)}
+                  />
+                  <small>
+                    This name will be saved in the selected category and appear
+                    in its product choices.
+                  </small>
+                </label>
+              )}
+              {chickenCategory ? (
+                <input
+                  type="hidden"
+                  name="brand"
+                  value={edit.id ? edit.brand || "" : ""}
+                />
+              ) : (
+                <label className="field span-2">
+                  <span>Company / brand name</span>
+                  <input
+                    name="brand"
+                    aria-label="Company / brand name"
+                    list="product-brand-names"
+                    maxLength={100}
+                    placeholder="e.g. Lux"
+                    value={edit.brand || ""}
+                    onChange={(event) => patch({ brand: event.target.value })}
+                  />
+                  <datalist id="product-brand-names">
+                    {brandNames.map((brand) => (
+                      <option key={brand} value={brand} />
+                    ))}
+                  </datalist>
+                  <small>
+                    Enter the company, manufacturer or brand this product
+                    belongs to. Optional for unbranded products.
+                  </small>
+                </label>
+              )}
             </div>
-            {names.length > 0 && (
+            {category && (
               <div
                 className="product-entry-suggestions"
                 role="group"
@@ -347,17 +464,37 @@ export default function ProductFormFields({
               >
                 <small>Products in {category.name}</small>
                 <div className="category-chips product-subtype-suggestions">
-                  {(showAllNames ? names : names.slice(0, 6)).map((name) => (
-                    <button
-                      key={name}
-                      type="button"
-                      aria-pressed={productName === name}
-                      className={productName === name ? "selected" : ""}
-                      onClick={() => chooseName(name)}
-                    >
-                      {name}
-                    </button>
-                  ))}
+                  {(showAllNames ? names : names.slice(0, 6))
+                    .filter((name) => name.toLowerCase() !== "other")
+                    .map((name) => (
+                      <button
+                        key={name}
+                        type="button"
+                        aria-pressed={!otherName && productName === name}
+                        className={
+                          !otherName && productName === name ? "selected" : ""
+                        }
+                        onClick={() => {
+                          setOtherName(false);
+                          chooseName(name);
+                        }}
+                      >
+                        {name}
+                      </button>
+                    ))}
+                  <button
+                    type="button"
+                    aria-pressed={otherName}
+                    aria-expanded={otherName}
+                    aria-controls="custom-product-name"
+                    className={otherName ? "selected" : ""}
+                    onClick={() => {
+                      if (!otherName) chooseName(edit.id ? productName : "");
+                      setOtherName(!otherName);
+                    }}
+                  >
+                    Other
+                  </button>
                 </div>
                 {names.length > 6 && (
                   <div className="product-entry-tools">
@@ -416,6 +553,19 @@ export default function ProductFormFields({
                 <small>Measure stock in kilograms, grams or litres</small>
               </button>
             </div>
+            <p
+              className="product-entry-note"
+              role="status"
+              aria-label="Selling recommendation"
+            >
+              Suggested for{" "}
+              {productName.trim() || category?.name || "this product"}:{" "}
+              {recommendation.unit}.{" "}
+              {selectedUnit && selectedUnit !== recommendation.unit
+                ? `Currently priced and stocked per ${unitBasis(selectedUnit)}.`
+                : recommendation.guidance}{" "}
+              Choose a different selling mode or unit when needed.
+            </p>
             <div className="form-grid">
               <div>
                 <label className="field">
@@ -448,6 +598,38 @@ export default function ProductFormFields({
                     Each saved subtype has its own barcode, price and stock.
                   </small>
                 </label>
+                {cleaningTypes.length > 0 && (
+                  <div
+                    role="group"
+                    aria-label="Suggested cleaning types"
+                    className="product-entry-suggestions"
+                  >
+                    <small>
+                      Choose a type, then a size. Both are saved as one subtype.
+                    </small>
+                    <div className="category-chips product-subtype-suggestions">
+                      {["", ...cleaningTypes].map((type) => (
+                        <button
+                          key={type || "size-only"}
+                          type="button"
+                          aria-pressed={cleaningSelection.type === type}
+                          className={
+                            cleaningSelection.type === type ? "selected" : ""
+                          }
+                          onClick={() => {
+                            const variant = cleaningVariant(
+                              type,
+                              cleaningSelection.size,
+                            );
+                            patch({ variant, suggested_variant: variant });
+                          }}
+                        >
+                          {type || "Size only"}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {variants.length > 0 && (
                   <div
                     className="category-chips product-subtype-suggestions"
@@ -458,22 +640,30 @@ export default function ProductFormFields({
                       <button
                         key={variant}
                         type="button"
-                        aria-pressed={edit.variant === variant}
-                        className={edit.variant === variant ? "selected" : ""}
-                        onClick={() =>
-                          patch({
-                            variant,
-                            suggested_variant: variant,
-                            ...(!edit.id &&
-                            !edit.unit_id &&
-                            saleMode === "packaged"
-                              ? {
-                                  unit_id: unitId("Piece"),
-                                  unit_automatic: true,
-                                }
-                              : {}),
-                          })
+                        aria-pressed={
+                          edit.variant === variant ||
+                          (!!cleaningProfile &&
+                            cleaningSelection.size === variant)
                         }
+                        className={
+                          edit.variant === variant ||
+                          (!!cleaningProfile &&
+                            cleaningSelection.size === variant)
+                            ? "selected"
+                            : ""
+                        }
+                        onClick={() => {
+                          const selectedVariant =
+                            cleaningProfile &&
+                            (cleaningProfile.sizes.includes(variant) ||
+                              categorySizes.includes(variant))
+                              ? cleaningVariant(cleaningSelection.type, variant)
+                              : variant;
+                          patch({
+                            variant: selectedVariant,
+                            suggested_variant: selectedVariant,
+                          });
+                        }}
                       >
                         {variant}
                       </button>
@@ -496,6 +686,7 @@ export default function ProductFormFields({
                     patch({
                       unit_id: id,
                       unit_automatic: false,
+                      selling_mode_automatic: false,
                       selling_mode: measuredUnits.includes(name)
                         ? "loose"
                         : "packaged",
@@ -607,7 +798,7 @@ export default function ProductFormFields({
                 <h3>Prices &amp; stock</h3>
                 <p>
                   {selectedUnit
-                    ? `All amounts below use ${selectedUnit} as the selling unit.`
+                    ? `Enter purchase cost and selling price per ${unitBasis(selectedUnit)}.`
                     : "Choose the selling unit before entering prices and quantity."}
                 </p>
               </div>
@@ -622,7 +813,7 @@ export default function ProductFormFields({
                 value={(edit.purchase_price || 0) / 100}
                 help={
                   selectedUnit
-                    ? `Cost per ${selectedUnit}; used to value opening stock.`
+                    ? `Cost per ${unitBasis(selectedUnit)}; used to value opening stock.`
                     : "Cost per selling unit; used to value opening stock."
                 }
               />
@@ -636,14 +827,16 @@ export default function ProductFormFields({
                 value={(edit.selling_price || 0) / 100}
                 help={
                   selectedUnit
-                    ? `Price per ${selectedUnit}.`
+                    ? `Price per ${unitBasis(selectedUnit)}. Quantity × this rate calculates the bill.`
                     : "Price per selling unit."
                 }
               />
               {!edit.id && (
                 <label className="field">
                   <span>
-                    Quantity <b>*</b>
+                    Quantity{" "}
+                    {selectedUnit ? `(${unitBasis(selectedUnit)})` : ""}{" "}
+                    <b>*</b>
                   </span>
                   <input
                     name="quantity"
@@ -651,7 +844,7 @@ export default function ProductFormFields({
                     type="number"
                     min="0"
                     max="1000000"
-                    step="0.001"
+                    step={quantityStep(selectedUnit || "Piece")}
                     required
                     value={edit.opening_quantity ?? "0"}
                     onChange={(event) =>
@@ -729,15 +922,9 @@ export default function ProductFormFields({
             onToggle={(event) => setMoreOptions(event.currentTarget.open)}
           >
             <summary>
-              More options <span>Brand, low-stock alert and notes</span>
+              More options <span>Low-stock alert and notes</span>
             </summary>
             <div className="product-entry-optional-body form-grid">
-              <Field
-                name="brand"
-                label="Brand"
-                value={edit.brand}
-                help="Optional company or brand."
-              />
               <Field
                 name="min_stock"
                 label="Minimum stock level"
@@ -784,6 +971,16 @@ export default function ProductFormFields({
             {selectedUnit && <span>Per {selectedUnit}</span>}
           </div>
           <dl className="product-summary-facts">
+            <div>
+              <dt>Price basis</dt>
+              <dd>Per {unitBasis(selectedUnit || "")}</dd>
+            </div>
+            {!chickenCategory && (
+              <div>
+                <dt>Company / brand</dt>
+                <dd>{edit.brand?.trim() || "Not specified"}</dd>
+              </div>
+            )}
             <div>
               <dt>Selling price</dt>
               <dd>{money(Math.round(Number(sellingPrice || 0) * 100))}</dd>

@@ -101,6 +101,7 @@ export const purchase = z.object({
         product_id: id,
         quantity,
         unit_cost: money,
+        total_cost: money.optional(),
         batch_number: z.string().trim().max(200).default(""),
         expiry_date: date.nullable(),
       }),

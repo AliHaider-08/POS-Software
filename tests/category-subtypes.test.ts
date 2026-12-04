@@ -7,6 +7,86 @@ import { StoreService } from "../electron/service";
 import { validateBackup } from "../electron/files";
 
 describe("category subtype suggestions", () => {
+  it.each([false, true])(
+    "upgrades version 11 with Stationery while preserving store data (existing: %s)",
+    (existingStationery) => {
+      const filename = join(
+        mkdtempSync(join(tmpdir(), "saleem-stationery-v11-")),
+        "store.db",
+      );
+      let db = openDatabase(filename);
+      new StoreService(db).dispatch("setup", {
+        username: "owner",
+        name: "Owner",
+        password: "owner-password",
+      });
+      const customSuggestions = JSON.stringify(["Shop special", "Pack of 10"]);
+      if (existingStationery)
+        db.prepare(
+          "UPDATE categories SET name='stationery',active=0,subtype_suggestions=? WHERE name='Stationery'",
+        ).run(customSuggestions);
+      else db.prepare("DELETE FROM categories WHERE name='Stationery'").run();
+      db.prepare("INSERT INTO settings(key,value) VALUES(?,?)").run(
+        "stationery_test_setting",
+        JSON.stringify("keep this"),
+      );
+      db.exec(
+        "INSERT INTO products(name,category_id,unit_id,purchase_price,selling_price) SELECT 'Existing item',id,1,100,200 FROM categories WHERE name='Household Items'",
+      );
+      const categories = db
+        .prepare("SELECT * FROM categories ORDER BY id")
+        .all() as { id: number }[];
+      const products = db.prepare("SELECT * FROM products ORDER BY id").all();
+      const settings = db.prepare("SELECT * FROM settings ORDER BY key").all();
+      db.prepare("DELETE FROM schema_migrations WHERE version=12").run();
+      db.close();
+      expect(() => validateBackup(filename)).not.toThrow();
+
+      db = openDatabase(filename);
+      try {
+        for (const category of categories)
+          expect(
+            db.prepare("SELECT * FROM categories WHERE id=?").get(category.id),
+          ).toEqual(category);
+        expect(db.prepare("SELECT * FROM products ORDER BY id").all()).toEqual(
+          products,
+        );
+        expect(db.prepare("SELECT * FROM settings ORDER BY key").all()).toEqual(
+          settings,
+        );
+        const stationery = db
+          .prepare("SELECT * FROM categories WHERE name='Stationery'")
+          .all() as { active: number; subtype_suggestions: string }[];
+        expect(stationery).toHaveLength(1);
+        expect(stationery[0].active).toBe(existingStationery ? 0 : 1);
+        expect(JSON.parse(stationery[0].subtype_suggestions)).toEqual(
+          existingStationery
+            ? JSON.parse(customSuggestions)
+            : expect.arrayContaining(["Single", "Pack of 12", "Box"]),
+        );
+        expect(db.pragma("foreign_key_check")).toEqual([]);
+        expect(
+          db
+            .prepare("SELECT MAX(version) AS version FROM schema_migrations")
+            .get(),
+        ).toEqual({ version: DATABASE_VERSION });
+      } finally {
+        db.close();
+      }
+      db = openDatabase(filename);
+      try {
+        expect(
+          db
+            .prepare(
+              "SELECT COUNT(*) AS n FROM categories WHERE name='Stationery'",
+            )
+            .get(),
+        ).toEqual({ n: 1 });
+      } finally {
+        db.close();
+      }
+    },
+  );
   it("saves store-specific suggestions, preserves them on rename, and retains them after restart", () => {
     const filename = join(
       mkdtempSync(join(tmpdir(), "saleem-subtypes-")),
@@ -114,7 +194,7 @@ describe("category subtype suggestions", () => {
       else db.prepare("DELETE FROM categories WHERE name='Chicken'").run();
       const before = db.prepare("SELECT * FROM categories ORDER BY id").all();
       const settings = db.prepare("SELECT * FROM settings ORDER BY key").all();
-      db.prepare("DELETE FROM schema_migrations WHERE version=11").run();
+      db.prepare("DELETE FROM schema_migrations WHERE version>=11").run();
       db.close();
 
       db = openDatabase(filename);

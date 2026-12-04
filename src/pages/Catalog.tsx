@@ -35,6 +35,7 @@ import type { Row } from "../../shared/types";
 import { displayDate } from "../../shared/display";
 import ProductFormFields from "../components/ProductFormFields";
 import { categorySubtypeDefaults } from "../../shared/subtypes";
+import { isChickenCategory } from "../../shared/chicken";
 export function Products() {
   const { data, error, loading } = useData("catalog");
   const [search, setSearch] = useState("");
@@ -163,7 +164,7 @@ export function Products() {
             <SearchBox
               value={search}
               onChange={setSearch}
-              placeholder="Search product, subtype, barcode, or brand…"
+              placeholder="Search product, subtype, barcode, or company / brand…"
             />
             <select
               aria-label="Filter category"
@@ -219,15 +220,24 @@ export function Products() {
                     </span>
                     <span>
                       <b>{p.name}</b>
-                      <small>
-                        {p.barcode || "No barcode"}
-                        {p.brand && ` · ${p.brand}`}
-                      </small>
+                      <small>{p.barcode || "No barcode"}</small>
                     </span>
                   </div>
                 ),
               },
               { key: "category", label: "Category" },
+              ...(!isChickenCategory(
+                data?.categories.find((c: Row) => c.id === Number(category))
+                  ?.name || "",
+              )
+                ? [
+                    {
+                      key: "brand",
+                      label: "Company / brand",
+                      render: (p: Row) => p.brand || "—",
+                    },
+                  ]
+                : []),
               {
                 key: "selling_price",
                 label: "Selling price",

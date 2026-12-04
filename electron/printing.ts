@@ -110,9 +110,8 @@ export function resolveReceiptPrinter(
 }
 
 export function receiptPrintOptions(
-  settings: ReceiptDeviceSettings,
+  _settings: ReceiptDeviceSettings,
   printer: PrinterInfo,
-  heightPx: number,
 ): WebContentsPrintOptions {
   return {
     silent: true,
@@ -121,13 +120,8 @@ export function receiptPrintOptions(
     color: false,
     copies: 1,
     margins: { marginType: "none" },
-    pageSize: {
-      width: Number(settings.receipt_width) * 1000,
-      // Short receipts fit the roll; long bills paginate instead of being clipped.
-      height: Math.min(
-        297000,
-        Math.max(80000, Math.ceil((heightPx * 25.4) / 96 + 6) * 1000),
-      ),
-    },
+    // Thermal drivers can accept a custom page size without producing paper.
+    // Use this device's configured roll/form instead; CSS controls receipt width.
+    usePrinterDefaultPageSize: true,
   };
 }

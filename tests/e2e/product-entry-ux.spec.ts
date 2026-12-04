@@ -75,7 +75,9 @@ test("product entry offers keyboard focus, live review and optional details with
     const options = modal.locator("details.product-entry-optional");
     await expect(options).toHaveJSProperty("open", false);
     await options.locator("summary").click();
-    await modal.getByLabel("Brand", { exact: true }).fill("Friendly Foods");
+    await modal
+      .getByLabel("Company / brand name", { exact: true })
+      .fill("Friendly Foods");
     await modal
       .getByLabel("Description", { exact: true })
       .fill("Optional details survive collapsing the section.");
@@ -142,9 +144,9 @@ test("product entry offers keyboard focus, live review and optional details with
     modal = page.getByRole("dialog", { name: "Edit product", exact: true });
     const editOptions = modal.locator("details.product-entry-optional");
     await expect(editOptions).toHaveJSProperty("open", true);
-    await expect(modal.getByLabel("Brand", { exact: true })).toHaveValue(
-      "Friendly Foods",
-    );
+    await expect(
+      modal.getByLabel("Company / brand name", { exact: true }),
+    ).toHaveValue("Friendly Foods");
     await expect(modal.getByLabel("Description", { exact: true })).toHaveValue(
       "Optional details survive collapsing the section.",
     );
