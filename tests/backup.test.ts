@@ -16,6 +16,7 @@ import {
   createBackup,
   runAutomaticBackup,
   validateBackup,
+  backupWarning,
 } from "../electron/files";
 
 let root: string;
@@ -54,6 +55,34 @@ function customerNames(backup: string) {
 }
 
 describe("backups to a chosen local folder", () => {
+  it("warns about stale, missing and empty last-success files", async () => {
+    const file = await configureBackup(store, filename, directory);
+    const settings = store.settings();
+    const versions = [{ name: basename(file), size: 1000 }];
+    const now = Date.parse(settings.last_backup);
+    expect(settings.last_backup_file).toBe(basename(file));
+    expect(backupWarning(settings, versions, "", now)).toBe("");
+    expect(
+      backupWarning(settings, versions, "", now + 2 * 60 * 60 * 1000),
+    ).toMatch(/two hours/);
+    expect(
+      backupWarning(
+        settings,
+        [{ name: "older-backup.db", size: 1000 }],
+        "",
+        now,
+      ),
+    ).toMatch(/missing/);
+    expect(
+      backupWarning(settings, [{ name: basename(file), size: 0 }], "", now),
+    ).toMatch(/empty/);
+    expect(
+      backupWarning({ ...settings, last_backup: "invalid" }, versions, "", now),
+    ).toMatch(/invalid/);
+    expect(backupWarning(settings, versions, "Drive unavailable", now)).toBe(
+      "Drive unavailable",
+    );
+  });
   it("configures a same-drive folder, saves verified live records and preserves versions", async () => {
     store.dispatch("customer.save", { name: "Before first snapshot" });
     const first = await configureBackup(store, filename, directory);

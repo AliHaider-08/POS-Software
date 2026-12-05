@@ -62,6 +62,9 @@ test("products record measured opening stock and expiry, with automatic batch re
     await expect(
       modal.getByLabel("Quantity", { exact: true }).locator(".."),
     ).toContainText("Kilogram");
+    await modal
+      .getByLabel("Stock source", { exact: true })
+      .selectOption("opening");
     await modal.getByLabel("Quantity", { exact: true }).fill("2.5");
     await modal.getByLabel("Expiry date", { exact: true }).fill("2099-06-30");
     await modal
@@ -280,7 +283,9 @@ test("products record measured opening stock and expiry, with automatic batch re
       .getByLabel("Add product to purchase")
       .selectOption(String(rice.id));
     await expect(modal.getByLabel(/Batch number/i)).toHaveCount(0);
-    await expect(modal.locator(".purchase-unit")).toContainText("Kilogram");
+    await expect(
+      modal.getByText("Quantity in Kilogram", { exact: true }),
+    ).toBeVisible();
     await modal.getByLabel("Purchase quantity 1").fill("1.25");
     await modal.getByLabel("Purchase cost 1").fill("120");
     await modal.getByLabel("Expiry date 1").fill("2099-12-31");
@@ -334,9 +339,7 @@ test("products record measured opening stock and expiry, with automatic batch re
       .getByLabel("Quantity for Opening Rice", { exact: true })
       .fill("0.5");
     await page.getByLabel("Amount received", { exact: true }).fill("75");
-    await page
-      .getByRole("button", { name: "Complete sale" })
-      .click();
+    await page.getByRole("button", { name: "Complete sale" }).click();
     await expect(
       page.getByRole("dialog", { name: "Sale completed", exact: true }),
     ).toBeVisible();

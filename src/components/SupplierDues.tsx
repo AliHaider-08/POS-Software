@@ -19,6 +19,7 @@ import {
   useApp,
   useData,
 } from "../lib";
+import SupplierStatement from "./SupplierStatement";
 
 export default function SupplierDues() {
   const suppliers = useData<Row[]>("suppliers");
@@ -28,18 +29,13 @@ export default function SupplierDues() {
   const [filter, setFilter] = useState("outstanding");
   const [payment, setPayment] = useState<Row | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
-  const ledger = useData<Row>(
-    "party.ledger",
-    { kind: "supplier", id: selected },
-    selected !== null,
-  );
   const companies = suppliers.data || [];
   const outstanding = companies.filter((company) => company.balance > 0);
   return (
     <>
       <PageHeading
-        title="Money loans · Company dues"
-        subtitle="Money Saleem Super Store must pay to supplier companies for stock received."
+        title="Supplier udhar"
+        subtitle="Track each supplier's purchases, payments and remaining balance. Pay any part now and settle the rest later."
         actions={
           <button
             className="btn"
@@ -53,7 +49,7 @@ export default function SupplierDues() {
         <div>
           <HandCoins size={22} />
           <span>
-            <small>Saleem must pay companies</small>
+            <small>Your store must pay suppliers</small>
             <b>
               {money(
                 companies.reduce(
@@ -79,7 +75,7 @@ export default function SupplierDues() {
       </div>
       <Section
         title="Supplier company udhar"
-        subtitle="Unpaid stock purchases appear here automatically. Customer khata tracks money customers must pay to Saleem."
+        subtitle="Each supplier has a separate account. Partial payments and later instalments reduce only that supplier's outstanding Udhar."
       >
         <div className="toolbar">
           <SearchBox
@@ -118,20 +114,47 @@ export default function SupplierDues() {
                   <div>
                     <b>{company.name}</b>
                     <small className="purchase-unit">{company.phone}</small>
+                    {company.opening_balance > 0 && (
+                      <small className="purchase-unit">
+                        Opening dues: {money(company.opening_balance)}
+                      </small>
+                    )}
                   </div>
                 ),
               },
               {
+                key: "purchase_total",
+                label: "Purchase total",
+                render: (company) => money(company.purchase_total),
+              },
+              {
+                key: "total_paid",
+                label: "Paid so far",
+                render: (company) => money(company.total_paid),
+              },
+              {
                 key: "balance",
-                label: "Saleem must pay",
+                label: "Remaining udhar",
                 render: (company) => <b>{money(company.balance)}</b>,
+              },
+              {
+                key: "last_payment_date",
+                label: "Last payment",
+                render: (company) =>
+                  company.last_payment_date
+                    ? displayDate(company.last_payment_date, preferences)
+                    : "—",
               },
               {
                 key: "status",
                 label: "Status",
                 render: (company) => (
                   <Badge tone={company.balance ? "amber" : "green"}>
-                    {company.balance ? "Outstanding" : "Settled"}
+                    {company.balance
+                      ? company.total_paid > 0
+                        ? "Part-paid"
+                        : "Outstanding"
+                      : "Settled"}
                   </Badge>
                 ),
               },
@@ -162,9 +185,10 @@ export default function SupplierDues() {
         </State>
       </Section>
       <p className="muted">
-        Example: purchase PKR 100,000, pay PKR 30,000 now, and PKR 70,000
-        appears as company udhar. Later payments reduce this same supplier
-        balance. Existing supplier opening balances are included.
+        Record payments whenever they are made, including a week or month later.
+        Purchase totals cover saved bills; remaining Udhar also includes any
+        opening dues. Statements retain the dates and methods of both initial
+        and later payments.
       </p>
       {payment && (
         <CompanyPayment
@@ -174,79 +198,10 @@ export default function SupplierDues() {
         />
       )}
       {selected !== null && (
-        <Modal title="Company statement" onClose={() => setSelected(null)} wide>
-          <div className="modal-body">
-            <State loading={ledger.loading} error={ledger.error}>
-              {ledger.data?.party && (
-                <>
-                  <h3>{ledger.data.party.name}</h3>
-                  <p>
-                    Opening dues {money(ledger.data.party.opening_balance)} ·
-                    Saleem must pay <b>{money(ledger.data.party.balance)}</b>
-                  </p>
-                  <h3 className="subheading">Stock purchases</h3>
-                  <Table
-                    rows={ledger.data.transactions}
-                    columns={[
-                      { key: "invoice", label: "Invoice" },
-                      {
-                        key: "created_at",
-                        label: "Date",
-                        render: (r) => displayDate(r.created_at, preferences),
-                      },
-                      {
-                        key: "total",
-                        label: "Purchase total",
-                        render: (r) => money(r.total),
-                      },
-                      {
-                        key: "paid",
-                        label: "Paid at purchase",
-                        render: (r) => money(r.paid),
-                      },
-                      {
-                        key: "unpaid",
-                        label: "Udhar at purchase",
-                        render: (r) => money(r.total - r.paid),
-                      },
-                    ]}
-                  />
-                  <p className="muted">
-                    Invoice figures show the amounts at purchase. Payments below
-                    reduce the current company balance shown above.
-                  </p>
-                  <h3 className="subheading">Payments to company</h3>
-                  <Table
-                    rows={ledger.data.payments}
-                    columns={[
-                      {
-                        key: "date",
-                        label: "Date",
-                        render: (r) =>
-                          displayDate(r.date || r.created_at, preferences),
-                      },
-                      {
-                        key: "amount",
-                        label: "Paid",
-                        render: (r) => money(r.amount),
-                      },
-                      {
-                        key: "kind",
-                        label: "Payment",
-                        render: (r) =>
-                          r.kind === "purchase"
-                            ? "Paid with purchase"
-                            : "Later company payment",
-                      },
-                      { key: "payment_method", label: "Method" },
-                      { key: "note", label: "Reference" },
-                    ]}
-                  />
-                </>
-              )}
-            </State>
-          </div>
-        </Modal>
+        <SupplierStatement
+          supplierId={selected}
+          onClose={() => setSelected(null)}
+        />
       )}
     </>
   );
@@ -272,6 +227,7 @@ function CompanyPayment({
     >
       <Form
         submit="Record company payment"
+        submitDisabled={paid <= 0 || paid > company.balance}
         onCancel={onClose}
         onSubmit={async (f) => {
           await perform(
@@ -285,7 +241,7 @@ function CompanyPayment({
               note: f.get("note"),
               request_id: requestId,
             },
-            "Company payment recorded; supplier dues updated",
+            `Payment recorded for ${company.name}; supplier dues updated`,
           );
           onClose();
         }}
@@ -323,18 +279,36 @@ function CompanyPayment({
               <option key={method}>{method}</option>
             ))}
           </Field>
-          <Field
-            label="Payment date"
-            name="date"
-            type="date"
-            value={day()}
-            required
-          />
+          <label className="field">
+            <span>
+              Payment date <b>*</b>
+            </span>
+            <input
+              name="date"
+              aria-label="Payment date"
+              type="date"
+              defaultValue={day()}
+              max={day()}
+              required
+            />
+            <small>
+              Enter the actual date this payment was made. You can record any
+              later instalment here.
+            </small>
+          </label>
           <Field label="Note / reference" name="note" />
-          <p className="info-banner">
-            Remaining company due:{" "}
-            <b>{money(Math.max(0, company.balance - paid))}</b>
-          </p>
+          <div className="invoice-totals">
+            <div>
+              Current supplier due <b>{money(company.balance)}</b>
+            </div>
+            <div>
+              Paying now <b>{money(paid)}</b>
+            </div>
+            <div>
+              Remaining company due{" "}
+              <b>{money(Math.max(0, company.balance - paid))}</b>
+            </div>
+          </div>
         </div>
       </Form>
     </Modal>

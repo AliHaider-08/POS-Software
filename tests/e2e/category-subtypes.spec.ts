@@ -72,6 +72,9 @@ test("category suggestions can be edited and selected for separate product sizes
       await modal
         .getByLabel("Selling price (PKR)", { exact: true })
         .fill(price);
+      await modal
+        .getByLabel("Stock source", { exact: true })
+        .selectOption("opening");
       await modal.getByLabel("Quantity", { exact: true }).fill("3");
       await modal
         .getByRole("button", { name: "Add product", exact: true })

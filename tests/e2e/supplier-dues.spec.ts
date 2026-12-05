@@ -82,7 +82,7 @@ test("part-paid stock creates company dues and company payments settle only the 
       .getByRole("button", { name: "Udhar / Loans", exact: true })
       .click();
     await page
-      .getByRole("button", { name: "Money loans", exact: true })
+      .getByRole("button", { name: "Supplier udhar", exact: true })
       .click();
     let row = page.getByRole("row").filter({ hasText: "ABC Supplier Company" });
     await expect(row).toContainText("70,000.00");
@@ -106,6 +106,29 @@ test("part-paid stock creates company dues and company payments settle only the 
     await expect(statement).toContainText("100,000.00");
     await expect(statement).toContainText("30,000.00");
     await expect(statement).toContainText("20,000.00");
+    await expect(statement).toContainText("50,000.00");
+    const savedPurchase = (await call("purchases"))[0];
+    await statement
+      .getByRole("button", { name: "View bill", exact: true })
+      .click();
+    const bill = page.getByRole("dialog", {
+      name: "Supplier purchase bill",
+      exact: true,
+    });
+    await expect(bill).toContainText(savedPurchase.invoice);
+    await expect(bill).toContainText("ABC Supplier Company");
+    await expect(
+      bill.getByRole("row").filter({ hasText: "Company Rice" }),
+    ).toContainText("100 Piece");
+    await expect(
+      bill.getByRole("row").filter({ hasText: "Company Rice" }),
+    ).toContainText("1,000.00");
+    await expect(bill.locator(".invoice-totals")).toContainText("100,000.00");
+    await expect(bill.locator(".invoice-totals")).toContainText("30,000.00");
+    await expect(bill.locator(".invoice-totals")).toContainText("70,000.00");
+    await bill
+      .getByRole("button", { name: "Close dialog", exact: true })
+      .click();
     await statement.getByRole("button", { name: "Close dialog" }).click();
     await row.getByRole("button", { name: "Pay company", exact: true }).click();
     modal = page.getByRole("dialog", {
@@ -130,7 +153,7 @@ test("part-paid stock creates company dues and company payments settle only the 
       .getByRole("button", { name: "Udhar / Loans", exact: true })
       .click();
     await page
-      .getByRole("button", { name: "Money loans", exact: true })
+      .getByRole("button", { name: "Supplier udhar", exact: true })
       .click();
     await page.getByLabel("Company payment status").selectOption("settled");
     await expect(
@@ -224,7 +247,7 @@ test("cash stock is fully paid while weekly credit becomes company udhar", async
       .getByRole("button", { name: "Udhar / Loans", exact: true })
       .click();
     await page
-      .getByRole("button", { name: "Money loans", exact: true })
+      .getByRole("button", { name: "Supplier udhar", exact: true })
       .click();
     await expect(
       page.getByRole("row").filter({ hasText: "Cash Supplier" }),
@@ -241,6 +264,39 @@ test("cash stock is fully paid while weekly credit becomes company udhar", async
     ).toBe(2000000);
     expect((await call("catalog")).products[0].stock).toBe(30000);
     expect((await call("cash")).available).toBe(9000000);
+    await page.getByLabel("Company payment status").selectOption("all");
+    await page
+      .getByRole("row")
+      .filter({ hasText: "Cash Supplier" })
+      .getByRole("button", { name: "Statement", exact: true })
+      .click();
+    const statement = page.getByRole("dialog", {
+      name: "Company statement",
+      exact: true,
+    });
+    await statement
+      .getByRole("button", { name: "View bill", exact: true })
+      .click();
+    const bill = page.getByRole("dialog", {
+      name: "Supplier purchase bill",
+      exact: true,
+    });
+    await expect(bill).toContainText("Cash Supplier");
+    await expect(
+      bill.getByRole("row").filter({ hasText: "Stock Rice" }),
+    ).toContainText("10 Piece");
+    await expect(
+      bill.locator(".invoice-totals").getByText(/Purchase total/),
+    ).toContainText("10,000.00");
+    await expect(
+      bill.locator(".invoice-totals").getByText(/Paid at purchase/),
+    ).toContainText("10,000.00");
+    await expect(
+      bill
+        .locator(".invoice-totals")
+        .getByText(/Udhar at purchase/)
+        .locator("b"),
+    ).toHaveText(/PKR\s*0\.00/);
   } finally {
     await app.close();
   }

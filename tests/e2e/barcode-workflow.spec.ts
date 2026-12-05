@@ -55,6 +55,9 @@ for (const suffix of ["enter", "tab"] as const) {
       await modal
         .getByLabel("Selling unit", { exact: true })
         .selectOption({ label: "Piece" });
+      await modal
+        .getByLabel("Stock source", { exact: true })
+        .selectOption("opening");
       await modal.getByLabel("Quantity", { exact: true }).fill("3");
       await modal.getByLabel("Selling price (PKR)", { exact: true }).fill("50");
       const code = "0012345678905";
@@ -143,6 +146,9 @@ for (const suffix of ["enter", "tab"] as const) {
       await modal
         .getByLabel("Selling unit", { exact: true })
         .selectOption({ label: "Piece" });
+      await modal
+        .getByLabel("Stock source", { exact: true })
+        .selectOption("opening");
       await modal.getByLabel("Quantity", { exact: true }).fill("4");
       await modal
         .getByLabel("Selling price (PKR)", { exact: true })

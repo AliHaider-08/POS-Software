@@ -23,6 +23,7 @@ import { openDatabase } from "./database";
 import { StoreService } from "./service";
 import {
   configureBackup,
+  backupWarning,
   createBackup,
   csv,
   escapeHTML,
@@ -80,7 +81,7 @@ const log = (error: unknown) =>
 process.on("uncaughtException", (error) => {
   log(error);
   dialog.showErrorBox(
-    "Saleem Super Store",
+    "Devzone POS",
     "An unexpected error occurred. Please restart the application. Your saved data is retained.",
   );
 });
@@ -415,7 +416,7 @@ async function systemAction(action: string, payload: unknown) {
       return {
         directory: settings.backup_directory,
         last: settings.last_backup,
-        error,
+        error: backupWarning(settings, versions, error),
         versions,
         integrity: store.db.pragma("quick_check", { simple: true }),
         database: databasePath,
@@ -786,7 +787,7 @@ else {
         height: 940,
         minWidth: 1040,
         minHeight: 700,
-        title: "Saleem Super Store",
+        title: "Devzone POS",
         backgroundColor: "#F5F1F2",
         icon: join(__dirname, "../assets/icon.ico"),
         autoHideMenuBar: true,

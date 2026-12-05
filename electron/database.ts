@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { migrateSecurity } from "./security-migration";
 import { categorySubtypeDefaults } from "../shared/subtypes";
 import { categoryBrandDefaults } from "../shared/brands";
-export const DATABASE_VERSION = 13;
+export const DATABASE_VERSION = 15;
 export const PRODUCT_FAMILY_TRIGGERS = [
   "guard_product_family_insert",
   "guard_product_family_update",
@@ -390,6 +390,51 @@ export function openDatabase(filename: string): DB {
           }
         }
         db.prepare("INSERT INTO schema_migrations(version) VALUES(13)").run();
+      })();
+    if ((current.version || 0) < 14)
+      db.transaction(() => {
+        const columns = db.pragma("table_info(purchases)") as {
+          name: string;
+        }[];
+        if (!columns.some((column) => column.name === "inventory_status"))
+          db.exec(
+            "ALTER TABLE purchases ADD COLUMN inventory_status TEXT NOT NULL DEFAULT 'received' CHECK(inventory_status IN ('pending','received'))",
+          );
+        if (!columns.some((column) => column.name === "received_at")) {
+          db.exec("ALTER TABLE purchases ADD COLUMN received_at TEXT");
+          db.exec(
+            "UPDATE purchases SET received_at=created_at WHERE inventory_status='received'",
+          );
+        }
+        db.exec(`CREATE TABLE IF NOT EXISTS purchase_documents(
+          purchase_id INTEGER PRIMARY KEY REFERENCES purchases(id),
+          fingerprint TEXT NOT NULL,
+          data TEXT NOT NULL CHECK(json_valid(data))
+        );`);
+        db.prepare("INSERT INTO schema_migrations(version) VALUES(14)").run();
+      })();
+    if ((current.version || 0) < 15)
+      db.transaction(() => {
+        const columns = db.pragma("table_info(purchase_items)") as {
+          name: string;
+        }[];
+        for (const name of ["product_name", "unit_name"])
+          if (!columns.some((column) => column.name === name))
+            db.exec(
+              `ALTER TABLE purchase_items ADD COLUMN ${name} TEXT NOT NULL DEFAULT ''`,
+            );
+        // Older bills have no original text snapshot. Freeze the best available
+        // description at upgrade; never invent a pre-upgrade product name.
+        db.exec(`UPDATE purchase_items SET
+          product_name=COALESCE((SELECT name FROM products WHERE id=product_id),''),
+          unit_name=COALESCE((SELECT u.name FROM products p JOIN units u ON u.id=p.unit_id WHERE p.id=product_id),'')
+          WHERE product_name='';
+          CREATE TABLE IF NOT EXISTS purchase_product_links(
+            identity TEXT PRIMARY KEY,
+            description TEXT NOT NULL,
+            product_id INTEGER REFERENCES products(id)
+          );`);
+        db.prepare("INSERT INTO schema_migrations(version) VALUES(15)").run();
       })();
     if (db.pragma("quick_check(1)", { simple: true }) !== "ok")
       throw new Error(

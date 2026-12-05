@@ -70,6 +70,9 @@ test("category-first entry distinguishes packaged rice, liquid oil and loose chi
         .locator("option:checked"),
     ).toHaveText("Piece");
     await modal.getByLabel("Barcode / internal code").fill("RICE-5KG");
+    await modal
+      .getByLabel("Stock source", { exact: true })
+      .selectOption("opening");
     await modal.getByLabel("Quantity", { exact: true }).fill("4");
     await modal.getByLabel("Selling price (PKR)", { exact: true }).fill("1500");
     mkdirSync("output", { recursive: true });
@@ -119,6 +122,9 @@ test("category-first entry distinguishes packaged rice, liquid oil and loose chi
         .locator("option:checked"),
     ).toHaveText("Litre");
     await modal.getByLabel("Barcode / internal code").fill("LOOSE-OIL");
+    await modal
+      .getByLabel("Stock source", { exact: true })
+      .selectOption("opening");
     await modal.getByLabel("Quantity", { exact: true }).fill("5.5");
     await modal.getByLabel("Selling price (PKR)", { exact: true }).fill("550");
     await modal
@@ -160,6 +166,9 @@ test("category-first entry distinguishes packaged rice, liquid oil and loose chi
         .locator("option:checked"),
     ).toHaveText("Kilogram");
     await expect(modal.getByLabel("Barcode / internal code")).toHaveCount(0);
+    await modal
+      .getByLabel("Stock source", { exact: true })
+      .selectOption("opening");
     await modal.getByLabel("Quantity", { exact: true }).fill("2.5");
     await modal.getByLabel("Selling price (PKR)", { exact: true }).fill("1000");
     await modal

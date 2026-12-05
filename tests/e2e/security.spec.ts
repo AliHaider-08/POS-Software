@@ -19,8 +19,14 @@ test("locks the desktop workspace, expires idle sessions and rejects IPC from an
   try {
     const page = await app.firstWindow();
     await page.getByLabel("Your name").fill("Owner");
+    await page
+      .getByLabel("Store / business name", { exact: true })
+      .fill("Security test store");
     await page.getByLabel("Username", { exact: true }).fill("owner");
     await page.getByLabel("Password", { exact: true }).fill("owner-password");
+    await page
+      .getByLabel("Confirm password", { exact: true })
+      .fill("owner-password");
     await page
       .getByRole("button", { name: "Create administrator account" })
       .click();

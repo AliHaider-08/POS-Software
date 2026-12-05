@@ -8,7 +8,6 @@ import {
   Package,
   Users,
   ContactRound,
-  Search,
 } from "lucide-react";
 import {
   api,
@@ -39,6 +38,8 @@ import { categoryBrandDefaults } from "../../shared/brands";
 import { isChickenCategory } from "../../shared/chicken";
 export function Products() {
   const { data, error, loading } = useData("catalog");
+  const supplierState = useData<Row[]>("suppliers");
+  const [addSupplier, setAddSupplier] = useState(false);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const [family, setFamily] = useState("");
@@ -91,9 +92,16 @@ export function Products() {
     <>
       <PageHeading
         title="Products"
-        subtitle="Organize categories, products and their sizes or types. Each subtype has its own price and stock."
+        subtitle="Products received from suppliers appear here automatically. Manage their details, selling prices and categories."
         actions={
           <>
+            <button
+              className="btn primary"
+              onClick={() => useApp.getState().navigate("Purchases")}
+            >
+              <Package size={16} />
+              View purchases
+            </button>
             <button
               className="btn"
               onClick={() => useApp.getState().navigate("Inventory & Expiry")}
@@ -128,7 +136,7 @@ export function Products() {
               Export
             </button>
             <button
-              className="btn primary"
+              className="btn"
               onClick={() =>
                 setEdit({
                   category_id: Number(category) || undefined,
@@ -362,7 +370,9 @@ export function Products() {
                 ? "Choose a chicken product and enter its prices and stock in kilograms."
                 : "Choose a category, product and size. Then add its barcode, prices and opening stock."
           }
-          onClose={() => setEdit(null)}
+          onClose={() => {
+            if (!addSupplier) setEdit(null);
+          }}
           wide
         >
           <Form
@@ -391,55 +401,116 @@ export function Products() {
                 throw new Error(
                   "Enter a quantity greater than zero to save an expiry date.",
                 );
-              await perform(
-                "product.save",
-                {
-                  id: edit.id,
-                  name: f.get("name"),
-                  ...(chickenProduct
-                    ? edit.id
-                      ? {}
-                      : { variant: "" }
-                    : { variant: String(f.get("variant") || "") }),
-                  ...(!chickenProduct ? { barcode: f.get("barcode") } : {}),
-                  category_id: Number(f.get("category_id")),
-                  brand: f.get("brand"),
-                  unit_id: Number(f.get("unit_id")),
-                  purchase_price: paisa(f.get("purchase_price")),
-                  selling_price: paisa(f.get("selling_price")),
-                  min_stock: scaled(f.get("min_stock")),
-                  expiry_tracking: chickenProduct
-                    ? !!edit.id && !!edit.expiry_tracking
-                    : f.has("expiry_tracking"),
-                  description: f.get("description"),
-                  active: f.has("active"),
-                  opening_stock:
-                    !edit.id && quantity > 0
-                      ? {
-                          quantity,
-                          expiry_date: chickenProduct
-                            ? null
-                            : expiryDate || null,
-                          request_id: edit.opening_request_id,
-                          ...(f.has("opening_total_cost")
-                            ? { total_cost: paisa(f.get("opening_total_cost")) }
-                            : {}),
-                        }
-                      : undefined,
-                },
-                quantity > 0
-                  ? "Product and opening stock saved"
-                  : "Product saved",
-              );
+              const product = {
+                ...(edit.id ? { id: edit.id } : {}),
+                name: f.get("name"),
+                ...(chickenProduct
+                  ? edit.id
+                    ? {}
+                    : { variant: "" }
+                  : { variant: String(f.get("variant") || "") }),
+                ...(!chickenProduct ? { barcode: f.get("barcode") } : {}),
+                category_id: Number(f.get("category_id")),
+                brand: f.get("brand"),
+                unit_id: Number(f.get("unit_id")),
+                purchase_price: paisa(f.get("purchase_price")),
+                selling_price: paisa(f.get("selling_price")),
+                min_stock: scaled(f.get("min_stock")),
+                expiry_tracking: chickenProduct
+                  ? !!edit.id && !!edit.expiry_tracking
+                  : f.has("expiry_tracking"),
+                description: f.get("description"),
+                active: f.has("active"),
+              };
+              const stock =
+                !edit.id && quantity > 0
+                  ? {
+                      quantity,
+                      expiry_date: chickenProduct ? null : expiryDate || null,
+                      request_id: edit.opening_request_id,
+                      ...(f.has("opening_total_cost")
+                        ? { total_cost: paisa(f.get("opening_total_cost")) }
+                        : {}),
+                    }
+                  : undefined;
+              if (stock && (edit.stock_source || "purchase") === "purchase") {
+                const result = await perform(
+                  "product.purchase",
+                  {
+                    product,
+                    purchase: {
+                      supplier_id: Number(f.get("purchase_supplier_id")),
+                      date: f.get("purchase_date"),
+                      paid: paisa(f.get("purchase_paid")),
+                      payment_method: f.get("purchase_method"),
+                      reference: f.get("purchase_reference"),
+                      quantity: stock.quantity,
+                      expiry_date: stock.expiry_date,
+                      request_id: stock.request_id,
+                      ...(stock.total_cost !== undefined
+                        ? { total_cost: stock.total_cost }
+                        : {}),
+                    },
+                  },
+                  "Product and supplier purchase saved",
+                );
+                useApp
+                  .getState()
+                  .notify(
+                    result.unpaid > 0
+                      ? `${result.invoice} saved. ${money(result.unpaid)} added to Supplier udhar.`
+                      : `${result.invoice} saved and paid in full. Purchase payment recorded.`,
+                  );
+              } else
+                await perform(
+                  "product.save",
+                  { ...product, opening_stock: stock },
+                  quantity > 0
+                    ? "Product and opening stock saved"
+                    : "Product saved",
+                );
               setEdit(null);
             }}
           >
             <ProductFormFields
-              data={data}
+              data={{ ...data, suppliers: supplierState.data || [] }}
               edit={edit}
               onChange={setEdit}
               duplicateBarcode={duplicateBarcode}
+              onAddSupplier={() => setAddSupplier(true)}
             />
+          </Form>
+        </Modal>
+      )}
+      {addSupplier && (
+        <Modal title="Add supplier" onClose={() => setAddSupplier(false)}>
+          <Form
+            submit="Add supplier"
+            onCancel={() => setAddSupplier(false)}
+            onSubmit={async (f) => {
+              const supplierId = await perform(
+                "supplier.save",
+                {
+                  name: f.get("name"),
+                  phone: f.get("phone"),
+                  address: f.get("address"),
+                  opening_balance: 0,
+                },
+                "Supplier added",
+              );
+              setEdit((current) =>
+                current
+                  ? { ...current, purchase_supplier_id: supplierId }
+                  : current,
+              );
+              setAddSupplier(false);
+            }}
+          >
+            <div className="modal-body">
+              <Field label="Name" name="name" required />
+              <Field label="Phone" name="phone" />
+              <Field label="Address" name="address" type="textarea" />
+            </div>
           </Form>
         </Modal>
       )}

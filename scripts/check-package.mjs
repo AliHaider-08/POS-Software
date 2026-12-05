@@ -22,6 +22,8 @@ function builtFiles(directory) {
 for (const filename of [
   "dist-electron/main.cjs",
   "dist-electron/preload.cjs",
+  "dist-electron/app-icon.png",
+  "dist-electron/receipt-logo.png",
   "assets/icon.ico",
   "assets/icon.png",
   "assets/THIRD-PARTY-NOTICES.txt",
@@ -36,6 +38,10 @@ const packagedFiles = listPackage(archive)
   .map((filename) => filename.replaceAll("\\", "/").replace(/^\/+/, ""))
   .filter((filename) => !statFile(archive, normalize(filename)).files);
 for (const filename of packagedFiles) {
+  assert.ok(
+    !/\.(db|sqlite|sqlite3|db-wal|db-shm|pfx|p12|key)$/i.test(filename),
+    `Business data or signing keys must not ship: ${filename}`,
+  );
   assert.ok(
     !/(^|\/)(tests?|__tests__|fixtures|examples?|coverage|docs|\.test-data|test-results)(\/|$)|\.map$/.test(
       filename,
@@ -78,7 +84,7 @@ console.log(
   "Package content checks passed: no test files, source maps, duplicate renderer libraries, or other-platform SQLite binaries.",
 );
 console.log(
-  `Packaged app ${packagedPackage.version} matches the current Electron bundles and store logo icons.`,
+  `Packaged app ${packagedPackage.version} matches the current Electron bundles and application icons.`,
 );
 mkdirSync(".test-data", { recursive: true });
 const code = `
@@ -91,7 +97,7 @@ stream.on('error',error=>{console.error(error);process.exitCode=1;});
 stream.on('finish',async()=>{try{const buffer=await req('bwip-js/node').toBuffer({bcid:'code128',text:'SSS-TEST',scale:2,height:10,includetext:true});assert.equal(buffer.subarray(1,4).toString(),'PNG');console.log('Packaged SQLite, prepared statements, PDF standard/embedded fonts and barcode generation passed.');}catch(error){console.error(error);process.exitCode=1;}});
 `;
 const result = spawnSync(
-  resolve("release/win-unpacked/Saleem Super Store.exe"),
+  resolve(`release/win-unpacked/${localPackage.build.productName}.exe`),
   ["-e", code],
   { stdio: "inherit", env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } },
 );

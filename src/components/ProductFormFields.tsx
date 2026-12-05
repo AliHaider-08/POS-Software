@@ -15,12 +15,13 @@ import {
   quantityStep,
   unitBasis,
 } from "../../shared/selling";
+import { getCleaningProfile } from "../../shared/cleaning";
 import {
-  cleaningVariant,
-  cleaningVariantSelection,
-  getCleaningProfile,
-  getCleaningTypeSuggestions,
-} from "../../shared/cleaning";
+  getHouseholdProfile,
+  getHouseholdProductGroups,
+  isHouseholdCategory,
+} from "../../shared/household";
+import { productVariant, productVariantSelection } from "../../shared/variants";
 import {
   getCategoryProductSuggestions,
   getProductSizeSuggestions,
@@ -28,6 +29,7 @@ import {
   categorySubtypeDefaults,
 } from "../../shared/subtypes";
 import { day, Field, money, qty } from "../lib";
+import SupplierPurchaseFields from "./SupplierPurchaseFields";
 
 const measuredUnits = ["Kilogram", "Gram", "Litre", "Millilitre"];
 const companyNameKey = (value: string) =>
@@ -47,16 +49,23 @@ export default function ProductFormFields({
   edit,
   onChange,
   duplicateBarcode,
+  onAddSupplier,
+  receiptDraft = false,
+  purchaseDraft = false,
 }: {
   data: Row;
   edit: Row;
   onChange: (value: Row) => void;
   duplicateBarcode?: Row;
+  onAddSupplier?: () => void;
+  receiptDraft?: boolean;
+  purchaseDraft?: boolean;
 }) {
   const category = data.categories.find(
     (c: Row) => c.id === Number(edit.category_id),
   );
   const chickenCategory = isChickenCategory(category?.name || "");
+  const householdCategory = isHouseholdCategory(category?.name || "");
   const sections = useRef<Record<string, HTMLElement | null>>({});
   const root = useRef<HTMLDivElement>(null);
   const [activeSection, setActiveSection] = useState("product");
@@ -158,13 +167,15 @@ export default function ProductFormFields({
     (category?.brand_suggestions?.length ? brandNames : []).map(companyNameKey),
   );
   const cleaningProfile = getCleaningProfile(category?.name || "", productName);
-  const cleaningTypes = getCleaningTypeSuggestions(
+  const householdProfile = getHouseholdProfile(
     category?.name || "",
     productName,
   );
-  const cleaningSelection = cleaningVariantSelection(
+  const subtypeProfile = cleaningProfile || householdProfile;
+  const productTypes = subtypeProfile?.types || [];
+  const typeSelection = productVariantSelection(
     edit.variant || "",
-    cleaningTypes,
+    productTypes,
   );
   const selectedUnit = data.units.find(
     (u: Row) => u.id === Number(edit.unit_id),
@@ -318,6 +329,10 @@ export default function ProductFormFields({
     chickenWeight > 0
       ? Math.round((chickenTotalCost * 1000) / chickenWeight)
       : 0;
+  const stockSource = edit.stock_source || "purchase";
+  const purchaseTotal = chickenOpening
+    ? chickenTotalCost
+    : Math.round(openingQuantity * Number(purchasePrice || 0) * 100);
   const openingQuantityField = !edit.id && (
     <label className="field">
       <span>
@@ -337,7 +352,7 @@ export default function ProductFormFields({
       />
       <small>
         {selectedUnit
-          ? `Opening quantity in ${selectedUnit}.`
+          ? `${stockSource === "purchase" ? "Quantity received" : "Opening quantity"} in ${selectedUnit}.`
           : "Select a selling unit for this quantity."}{" "}
         {saleMode === "loose"
           ? "Decimals are allowed for weighed or liquid stock."
@@ -498,6 +513,46 @@ export default function ProductFormFields({
                   ))}
                 </datalist>
               </label>
+              {householdCategory && (
+                <label className="field span-2">
+                  <span>Household product type</span>
+                  <select
+                    aria-label="Household product type"
+                    value={
+                      otherName ? "__other__" : householdProfile?.name || ""
+                    }
+                    onChange={(event) => {
+                      const name = event.target.value;
+                      if (!name) return;
+                      if (name === "__other__") {
+                        chooseName(edit.id ? productName : "");
+                        setOtherName(true);
+                      } else {
+                        setOtherName(false);
+                        chooseName(name);
+                      }
+                    }}
+                  >
+                    <option value="">
+                      Choose an item or enter its name above
+                    </option>
+                    {getHouseholdProductGroups().map(({ group, products }) => (
+                      <optgroup key={group} label={group}>
+                        {products.map(({ name, label }) => (
+                          <option key={name} value={name}>
+                            {label}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                    <option value="__other__">Other / custom product</option>
+                  </select>
+                  <small>
+                    Daily pantry and household items. Choose an item, then its
+                    subtype and pack size below. Product names remain editable.
+                  </small>
+                </label>
+              )}
               {otherName && (
                 <label className="field span-2">
                   <span>
@@ -746,10 +801,14 @@ export default function ProductFormFields({
                       Each saved subtype has its own barcode, price and stock.
                     </small>
                   </label>
-                  {cleaningTypes.length > 0 && (
+                  {productTypes.length > 0 && (
                     <div
                       role="group"
-                      aria-label="Suggested cleaning types"
+                      aria-label={
+                        householdProfile
+                          ? "Suggested household subtypes"
+                          : "Suggested cleaning types"
+                      }
                       className="product-entry-suggestions"
                     >
                       <small>
@@ -757,18 +816,18 @@ export default function ProductFormFields({
                         subtype.
                       </small>
                       <div className="category-chips product-subtype-suggestions">
-                        {["", ...cleaningTypes].map((type) => (
+                        {["", ...productTypes].map((type) => (
                           <button
                             key={type || "size-only"}
                             type="button"
-                            aria-pressed={cleaningSelection.type === type}
+                            aria-pressed={typeSelection.type === type}
                             className={
-                              cleaningSelection.type === type ? "selected" : ""
+                              typeSelection.type === type ? "selected" : ""
                             }
                             onClick={() => {
-                              const variant = cleaningVariant(
+                              const variant = productVariant(
                                 type,
-                                cleaningSelection.size,
+                                typeSelection.size,
                               );
                               patch({ variant, suggested_variant: variant });
                             }}
@@ -791,25 +850,20 @@ export default function ProductFormFields({
                           type="button"
                           aria-pressed={
                             edit.variant === variant ||
-                            (!!cleaningProfile &&
-                              cleaningSelection.size === variant)
+                            (!!subtypeProfile && typeSelection.size === variant)
                           }
                           className={
                             edit.variant === variant ||
-                            (!!cleaningProfile &&
-                              cleaningSelection.size === variant)
+                            (!!subtypeProfile && typeSelection.size === variant)
                               ? "selected"
                               : ""
                           }
                           onClick={() => {
                             const selectedVariant =
-                              cleaningProfile &&
-                              (cleaningProfile.sizes.includes(variant) ||
+                              subtypeProfile &&
+                              (subtypeProfile.sizes.includes(variant) ||
                                 categorySizes.includes(variant))
-                                ? cleaningVariant(
-                                    cleaningSelection.type,
-                                    variant,
-                                  )
+                                ? productVariant(typeSelection.type, variant)
                                 : variant;
                             patch({
                               variant: selectedVariant,
@@ -981,6 +1035,40 @@ export default function ProductFormFields({
                 </p>
               </div>
             </div>
+            {!edit.id && !receiptDraft && (
+              <>
+                <label className="field">
+                  <span>Stock source</span>
+                  <select
+                    aria-label="Stock source"
+                    name="stock_source"
+                    value={stockSource}
+                    onChange={(event) =>
+                      patch({ stock_source: event.target.value })
+                    }
+                  >
+                    <option value="purchase">Supplier purchase</option>
+                    <option value="opening">Opening stock already owned</option>
+                  </select>
+                  <small>
+                    {stockSource === "purchase"
+                      ? "Stock is received against a supplier purchase bill. Choose cash or pay later below."
+                      : "Use only for stock the store already owns. This creates no supplier bill or payment."}
+                  </small>
+                </label>
+                {stockSource === "purchase" && (
+                  <SupplierPurchaseFields
+                    suppliers={data.suppliers || []}
+                    settings={data.settings}
+                    edit={edit}
+                    total={purchaseTotal}
+                    hasStock={openingQuantity > 0}
+                    onChange={patch}
+                    onAddSupplier={onAddSupplier}
+                  />
+                )}
+              </>
+            )}
             <div className="form-grid">
               {chickenOpening ? (
                 <>
@@ -1000,8 +1088,7 @@ export default function ProductFormFields({
                       }
                     />
                     <small>
-                      Total cost for the opening chicken weight, e.g. 15,000 for
-                      20 kg.
+                      Total cost for this chicken weight, e.g. 15,000 for 20 kg.
                     </small>
                   </label>
                   {openingQuantityField}
@@ -1025,14 +1112,18 @@ export default function ProductFormFields({
               ) : (
                 <Field
                   name="purchase_price"
-                  label="Reference purchase price (PKR)"
+                  label={
+                    !edit.id && stockSource === "purchase"
+                      ? "Purchase price (PKR)"
+                      : "Reference purchase price (PKR)"
+                  }
                   type="number"
                   step="0.01"
                   min="0"
                   value={(edit.purchase_price || 0) / 100}
                   help={
                     selectedUnit
-                      ? `Cost per ${unitBasis(selectedUnit)}; used to value opening stock.`
+                      ? `Cost per ${unitBasis(selectedUnit)}; ${stockSource === "purchase" && !edit.id ? "used on the supplier purchase bill" : "used to value opening stock"}.`
                       : "Cost per selling unit; used to value opening stock."
                   }
                 />
@@ -1105,8 +1196,13 @@ export default function ProductFormFields({
             </div>
             {!edit.id && (
               <p className="product-entry-note">
-                Opening quantity records stock already on hand. For a new
-                supplier purchase and payment, use Receive stock.
+                {receiptDraft
+                  ? purchaseDraft
+                    ? "This product is staged on the purchase bill. Save the purchase first, then use Add to inventory on the saved bill to make the stock available."
+                    : "This product is staged on the supplier receipt. Finish Receive stock to save the product, stock and purchase bill together."
+                  : stockSource === "purchase"
+                    ? "Saving stock creates the supplier bill, stock and payment together. Pay-later balances are available in Udhar → Supplier udhar."
+                    : "Opening quantity records stock already on hand. For a new supplier purchase and payment, choose Supplier purchase."}
               </p>
             )}
           </section>
@@ -1140,12 +1236,16 @@ export default function ProductFormFields({
                   value={edit.description}
                 />
               </div>
-              <Field
-                name="active"
-                label="Active product"
-                type="checkbox"
-                value={edit.active ?? true}
-              />
+              {receiptDraft ? (
+                <input type="hidden" name="active" value="1" />
+              ) : (
+                <Field
+                  name="active"
+                  label="Active product"
+                  type="checkbox"
+                  value={edit.active ?? true}
+                />
+              )}
             </div>
           </details>
         </div>
@@ -1188,7 +1288,13 @@ export default function ProductFormFields({
               </div>
             )}
             <div>
-              <dt>{edit.id ? "Current stock" : "Opening stock"}</dt>
+              <dt>
+                {edit.id
+                  ? "Current stock"
+                  : stockSource === "purchase"
+                    ? "Stock to receive"
+                    : "Opening stock"}
+              </dt>
               <dd>
                 {qty(Math.round(openingQuantity * 1000))}
                 {selectedUnit ? ` ${selectedUnit}` : ""}
@@ -1203,7 +1309,11 @@ export default function ProductFormFields({
           </dl>
           {!edit.id && (
             <div className="product-summary-total">
-              <span>Opening stock value</span>
+              <span>
+                {stockSource === "purchase"
+                  ? "Purchase total"
+                  : "Opening stock value"}
+              </span>
               <strong>
                 {money(
                   chickenOpening

@@ -13,15 +13,11 @@ import {
   RotateCcw,
   CheckCircle2,
   AlertTriangle,
-  Users,
-  KeyRound,
   ImagePlus,
-  Save,
   HardDrive,
   LockKeyhole,
 } from "lucide-react";
 import {
-  api,
   Badge,
   Confirm,
   day,
@@ -855,9 +851,9 @@ export function Backups() {
           }
         >
           <p>
-            Select a valid Saleem Super Store backup. Restoring replaces the
-            current records and signs you out. A recovery copy of your current
-            database is saved before the replacement.
+            Select a valid store backup. Restoring replaces the current records
+            and signs you out. A recovery copy of your current database is saved
+            before the replacement.
           </p>
         </Confirm>
       )}

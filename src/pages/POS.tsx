@@ -16,7 +16,6 @@ import {
   Tag,
   Calculator,
   Users,
-  ReceiptText,
   BookOpen,
   Keyboard,
 } from "lucide-react";
@@ -24,7 +23,11 @@ import { create } from "zustand";
 import type { Row } from "../../shared/types";
 import { isScanTerminator } from "../../shared/devices";
 import { isWeighedChicken } from "../../shared/chicken";
-import { quantityStep } from "../../shared/selling";
+import {
+  quantityStep,
+  validSellingQuantity,
+  sellingQuantityError,
+} from "../../shared/selling";
 import ChickenSaleDialog from "../components/ChickenSaleDialog";
 import {
   api,
@@ -246,6 +249,14 @@ export default function POS() {
     const product = products.find((p: Row) => p.id === id);
     if (
       patch.quantity !== undefined &&
+      product &&
+      !validSellingQuantity(patch.quantity, product.unit)
+    ) {
+      notify(sellingQuantityError(product.unit), true);
+      return;
+    }
+    if (
+      patch.quantity !== undefined &&
       (!Number.isSafeInteger(patch.quantity) ||
         patch.quantity <= 0 ||
         (product && patch.quantity > product.sellable_stock))
@@ -282,6 +293,10 @@ export default function POS() {
     const quantity = existing
       ? existing.quantity + 1000
       : Math.min(1000, p.sellable_stock);
+    if (!validSellingQuantity(quantity, p.unit)) {
+      notify(sellingQuantityError(p.unit), true);
+      return;
+    }
     if (quantity > p.sellable_stock) {
       notify(
         `Only ${qty(p.sellable_stock)} ${p.unit} available for ${p.name}.`,
@@ -332,6 +347,13 @@ export default function POS() {
   }
   async function checkout() {
     if (!cart.items.length || checkoutLock.current || modalOpen) return;
+    for (const line of cart.items) {
+      const product = products.find((p: Row) => p.id === line.product_id);
+      if (product && !validSellingQuantity(line.quantity, product.unit)) {
+        notify(`${product.name}: ${sellingQuantityError(product.unit)}`, true);
+        return;
+      }
+    }
     if (registerError) {
       setOpenRegister(true);
       return;

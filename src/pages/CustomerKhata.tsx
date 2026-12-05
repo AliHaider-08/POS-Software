@@ -249,7 +249,7 @@ export default function CustomerKhata() {
               Add each customer once. Use Add daily purchase on every visit:
               today's products and tomorrow's products are separate bills in the
               same khata. Collect payment whenever the customer pays. Company
-              lending is recorded separately under Money loans.
+              lending is recorded separately under Other money loans.
             </p>
           </div>
         </>

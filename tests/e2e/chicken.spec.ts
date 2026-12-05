@@ -89,6 +89,9 @@ test("receive daily chicken by weight and total cost, then sell by kg or custome
       exact: true,
     });
     const openingWeight = modal.getByLabel("Quantity", { exact: true });
+    await modal
+      .getByLabel("Stock source", { exact: true })
+      .selectOption("opening");
     const calculatedRate = modal.getByLabel(
       "Calculated purchase cost per kg (PKR)",
       { exact: true },
@@ -578,6 +581,9 @@ test("Chicken hides barcode entry, ignores a stale duplicate, and preserves exis
     await modal
       .getByLabel("Chicken total purchase cost (PKR)", { exact: true })
       .fill("750");
+    await modal
+      .getByLabel("Stock source", { exact: true })
+      .selectOption("opening");
     await modal.getByLabel("Quantity", { exact: true }).fill("1");
     await modal
       .getByRole("button", { name: "Add product", exact: true })

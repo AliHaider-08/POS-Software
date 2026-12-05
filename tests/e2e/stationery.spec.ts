@@ -79,6 +79,9 @@ test("stationery suggestions create separately priced pen and notebook stock", a
       await modal
         .getByLabel("Selling price (PKR)", { exact: true })
         .fill(item.price);
+      await modal
+        .getByLabel("Stock source", { exact: true })
+        .selectOption("opening");
       await modal.getByLabel("Quantity", { exact: true }).fill(item.quantity);
       await modal
         .getByRole("button", { name: "Add product", exact: true })

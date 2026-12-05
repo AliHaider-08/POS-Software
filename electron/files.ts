@@ -21,6 +21,30 @@ import {
 import type { StoreService } from "./service";
 import type { Row } from "../shared/types";
 export const stamp = () => new Date().toISOString().replace(/[:.]/g, "-");
+export function backupWarning(
+  settings: Row,
+  versions: Row[],
+  error = "",
+  now = Date.now(),
+) {
+  if (error) return error;
+  if (!settings.backup_directory)
+    return "Choose a backup folder on a separate drive to protect your records.";
+  if (
+    !versions.some(
+      (v) =>
+        v.size > 0 &&
+        (!settings.last_backup_file || v.name === settings.last_backup_file),
+    )
+  )
+    return "The last successful backup file is missing or empty. Select Back up now to create a new verified copy.";
+  const last = Date.parse(settings.last_backup);
+  if (!Number.isFinite(last) || last > now)
+    return "The backup time is missing or invalid. Check the computer clock and select Back up now.";
+  if (now - last >= 2 * 60 * 60 * 1000)
+    return "The last successful backup is over two hours old. Keep the backup drive connected and select Back up now.";
+  return "";
+}
 export function validateBackup(filename: string) {
   if (statSync(filename).size > 4 * 1024 * 1024 * 1024)
     throw new Error("Backup is too large.");
@@ -49,6 +73,9 @@ export function validateBackup(filename: string) {
         )
         .all() as Row[];
       for (const { name } of tables) {
+        if (migration.version < 15 && name === "purchase_product_links")
+          continue;
+        if (migration.version < 14 && name === "purchase_documents") continue;
         if (
           migration.version < 9 &&
           name === "product_families" &&
@@ -91,6 +118,16 @@ export function validateBackup(filename: string) {
           expected.pragma(`table_info(${name})`) as Row[]
         ).filter(
           (column) =>
+            !(
+              migration.version < 15 &&
+              name === "purchase_items" &&
+              ["product_name", "unit_name"].includes(column.name)
+            ) &&
+            !(
+              migration.version < 14 &&
+              name === "purchases" &&
+              ["inventory_status", "received_at"].includes(column.name)
+            ) &&
             !(
               migration.version < 10 &&
               name === "categories" &&
@@ -313,6 +350,10 @@ export async function createBackup(
     "UPDATE settings SET value=? WHERE key=?",
     JSON.stringify(new Date().toISOString()),
     "last_backup",
+  );
+  s.run(
+    "INSERT INTO settings(key,value) VALUES('last_backup_file',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+    JSON.stringify(basename(destination)),
   );
   s.audit("backup_created", { file: basename(destination) });
   return destination;
@@ -541,21 +582,32 @@ export const escapeHTML = (v: unknown) =>
         c
       ]!,
   );
-let defaultReceiptLogo: string;
+const receiptLogos = new Map<string, string>();
 function receiptLogo(settings: Row) {
   if (settings.logo_data) return settings.logo_data;
-  if (!defaultReceiptLogo) {
-    const bundled = join(__dirname, "receipt-logo.png");
+  const legacy = settings.branding_mode !== "client";
+  const key = legacy ? "legacy" : "generic";
+  if (!receiptLogos.has(key)) {
+    const bundled = join(
+      __dirname,
+      legacy ? "receipt-logo.png" : "app-icon.png",
+    );
     const file = existsSync(bundled)
       ? bundled
-      : join(__dirname, "../src/Images/LogoSaleem.png");
-    defaultReceiptLogo = `data:image/png;base64,${readFileSync(file).toString("base64")}`;
+      : join(
+          __dirname,
+          legacy ? "../src/Images/LogoSaleem.png" : "../assets/icon.png",
+        );
+    receiptLogos.set(
+      key,
+      `data:image/png;base64,${readFileSync(file).toString("base64")}`,
+    );
   }
-  return defaultReceiptLogo;
+  return receiptLogos.get(key)!;
 }
 export function receiptHTML(sale: Row) {
   const settings = sale.settings;
-  const phone = settings.phone?.trim() || "0345-9490213";
+  const phone = settings.phone?.trim() || "";
   const width = settings.receipt_width === "58" ? 58 : 80;
   const m = (n: number) =>
     (n / 100).toLocaleString("en-PK", {
@@ -628,7 +680,7 @@ export function receiptHTML(sale: Row) {
   <div class="receipt-logo" role="img" aria-label="${e(settings.business_name)} logo"></div>
   <h1>${e(settings.business_name)}</h1>
   ${settings.address ? `<div class="contact">${e(settings.address)}</div>` : ""}
-  <div class="contact">Contact: ${e(phone)}</div>
+  ${phone ? `<div class="contact">Contact: ${e(phone)}</div>` : ""}
   <div class="receipt-label">SALE RECEIPT</div>
 </header>
 <dl class="receipt-meta">

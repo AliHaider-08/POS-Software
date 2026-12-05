@@ -1,10 +1,20 @@
 import { getProductLooseUnit } from "./subtypes";
 import { isChickenCategory } from "./chicken";
+import { getHouseholdProfile } from "./household";
 
 export const isMeasuredUnit = (unit: string) =>
   ["Kilogram", "Gram", "Litre", "Millilitre"].includes(unit);
 export const quantityStep = (unit: string) =>
   isMeasuredUnit(unit) ? "0.001" : unit === "Dozen" ? "0.5" : "1";
+// Quantities use thousandths in storage. Keep the rule identical in IPC and POS.
+export const validSellingQuantity = (quantity: number, unit: string) =>
+  Number.isSafeInteger(quantity) &&
+  quantity > 0 &&
+  quantity % Math.round(Number(quantityStep(unit)) * 1000) === 0;
+export const sellingQuantityError = (unit: string) =>
+  unit === "Dozen"
+    ? "Enter quantities in half-dozen steps."
+    : `Enter a whole number of ${unit || "items"}.`;
 const unitLabels: Record<string, string> = {
   Kilogram: "kg",
   Gram: "g",
@@ -42,10 +52,11 @@ export function sellingRecommendation(
   const chicken = /chicken|poultry|meat/.test(group);
   const sweets = /sweet|mithai/.test(group);
   const staples =
-    /household|grocery|groceries|other products|staples/.test(group) &&
-    /\b(rice|sugar|flour|atta|ghee|pulses|daal|dal|lentils|salt|cheeni|chawal|cooking oil)\b/.test(
-      product,
-    );
+    getHouseholdProfile(category, name)?.mode === "loose" ||
+    (/household|grocery|groceries|other products|staples/.test(group) &&
+      /\b(rice|sugar|flour|atta|ghee|pulses|daal|dal|lentils|salt|cheeni|chawal|cooking oil)\b/.test(
+        product,
+      ));
   const freshDairy =
     /dairy/.test(group) &&
     /\b(milk|yogurt|yoghurt|lassi)\b/.test(product) &&

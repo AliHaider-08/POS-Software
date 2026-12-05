@@ -38,13 +38,8 @@ test("import products, add supplier companies, receive multiple products, then s
     });
     await page.reload();
     await inventory();
-    await expect(receive()).toBeDisabled();
-    await expect(
-      page.getByRole("button", { name: "Sell available stock" }),
-    ).toBeDisabled();
-    await page
-      .getByRole("button", { name: "Add products", exact: true })
-      .click();
+    await expect(receive()).toBeEnabled();
+    await page.getByRole("button", { name: "Products", exact: true }).click();
     const catalog = await call("catalog");
     const category = catalog.categories[0].name;
     const unit = catalog.units.find((u: any) => u.id === 1).name;
@@ -68,12 +63,21 @@ test("import products, add supplier companies, receive multiple products, then s
     await page
       .getByRole("button", { name: "Receive stock", exact: true })
       .click();
-    await expect(receive()).toBeDisabled();
+    await expect(receive()).toBeEnabled();
+    await receive().click();
+    const emptyReceipt = page.getByRole("dialog", {
+      name: "Receive stock",
+      exact: true,
+    });
     await expect(
-      page.getByText(
-        "Add at least one supplier company before receiving its products into stock.",
-      ),
-    ).toBeVisible();
+      emptyReceipt.getByLabel("Supplier", { exact: true }),
+    ).toHaveValue("");
+    await expect(
+      emptyReceipt.getByLabel("Add product to purchase"),
+    ).toBeDisabled();
+    await emptyReceipt
+      .getByRole("button", { name: "Cancel", exact: true })
+      .click();
     await page.getByRole("button", { name: "Dashboard", exact: true }).click();
     await expect(
       page.getByRole("heading", {
@@ -81,7 +85,7 @@ test("import products, add supplier companies, receive multiple products, then s
       }),
     ).toBeVisible();
     await page
-      .getByRole("button", { name: "Add suppliers", exact: true })
+      .getByRole("button", { name: "Suppliers", exact: true })
       .click();
 
     for (const name of ["First supply company", "Second supply company"]) {
@@ -174,7 +178,7 @@ test("import products, add supplier companies, receive multiple products, then s
       fullPage: true,
     });
     await page
-      .getByRole("button", { name: "Sell available stock", exact: true })
+      .getByRole("button", { name: "POS / New Sale", exact: true })
       .click();
     const scan = page.getByLabel("Scan barcode or search products");
     for (const barcode of ["STOCK-RICE", "STOCK-SOAP"]) {

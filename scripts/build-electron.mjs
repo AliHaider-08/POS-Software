@@ -18,3 +18,4 @@ await build({
   external: ["electron"],
 });
 await copyFile("src/Images/LogoSaleem.png", "dist-electron/receipt-logo.png");
+await copyFile("assets/icon.png", "dist-electron/app-icon.png");

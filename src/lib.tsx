@@ -10,6 +10,7 @@ import {
   Inbox,
 } from "lucide-react";
 import type { Row, User } from "../shared/types";
+import { callWithHistoryCompatibility } from "./historyCompatibility";
 export const money = (n: number = 0) =>
   new Intl.NumberFormat("en-PK", {
     style: "currency",
@@ -75,7 +76,11 @@ export async function api<T = any>(
       "Open this application in Electron. Local database access is unavailable in a web browser.",
     );
   try {
-    return await window.store.call<T>(action, payload);
+    return await callWithHistoryCompatibility<T>(
+      (operation, request) => window.store.call(operation, request),
+      action,
+      payload,
+    );
   } catch (error) {
     if (
       error instanceof Error &&
@@ -96,7 +101,7 @@ export async function api<T = any>(
       )
     )
       throw new Error(
-        "The running system needs a restart to load Customer khata. Close Saleem Super Store and open it again, then retry. Saved records will be kept.",
+        "The running system needs a restart to load Customer khata. Close the application and open it again, then retry. Saved records will be kept.",
       );
     throw error;
   }
@@ -434,16 +439,29 @@ export function Table({
   columns,
   empty = "No records found",
   onRow,
+  pagination,
 }: {
   rows: Row[];
   columns: Column[];
   empty?: string;
   onRow?: (row: Row) => void;
+  pagination?: {
+    page: number;
+    pageSize: number;
+    total: number;
+    onChange: (page: number) => void;
+  };
 }) {
   const prefs = useApp((s) => s.preferences);
   const [page, setPage] = useState(0);
   useEffect(() => setPage(0), [rows.length]);
-  const current = Math.min(page, Math.max(0, Math.ceil(rows.length / 50) - 1));
+  const total = pagination?.total ?? rows.length;
+  const pageSize = pagination?.pageSize ?? 50;
+  const current = pagination
+    ? pagination.page - 1
+    : Math.min(page, Math.max(0, Math.ceil(total / pageSize) - 1));
+  const changePage = (index: number) =>
+    pagination ? pagination.onChange(index + 1) : setPage(index);
   return !rows.length ? (
     <Empty title={empty} />
   ) : (
@@ -457,7 +475,10 @@ export function Table({
           </tr>
         </thead>
         <tbody>
-          {rows.slice(current * 50, current * 50 + 50).map((row, index) => (
+          {(pagination
+            ? rows
+            : rows.slice(current * pageSize, current * pageSize + pageSize)
+          ).map((row, index) => (
             <tr
               key={row.id ?? index}
               className={onRow ? "clickable" : ""}
@@ -476,25 +497,25 @@ export function Table({
           ))}
         </tbody>
       </table>
-      {rows.length > 50 && (
+      {total > pageSize && (
         <div className="table-pagination">
           <span>
-            {current * 50 + 1}–{Math.min((current + 1) * 50, rows.length)} of{" "}
-            {rows.length} records
+            {current * pageSize + 1}–{Math.min((current + 1) * pageSize, total)}{" "}
+            of {total} records
           </span>
           <button
             type="button"
             className="btn small-btn"
             disabled={current === 0}
-            onClick={() => setPage(current - 1)}
+            onClick={() => changePage(current - 1)}
           >
             Previous
           </button>
           <button
             type="button"
             className="btn small-btn"
-            disabled={(current + 1) * 50 >= rows.length}
-            onClick={() => setPage(current + 1)}
+            disabled={(current + 1) * pageSize >= total}
+            onClick={() => changePage(current + 1)}
           >
             Next
           </button>

@@ -51,8 +51,14 @@ test("desktop first run, real catalog, barcode sale, returns, persistence, offli
     page.getByRole("heading", { name: "Let’s set up your store" }),
   ).toBeVisible();
   await page.getByLabel("Your name").fill("Store Owner");
+  await page
+    .getByLabel("Store / business name", { exact: true })
+    .fill("Saleem Super Store");
   await page.getByLabel("Username", { exact: true }).fill("owner");
   await page.getByLabel("Password", { exact: true }).fill("owner-password-123");
+  await page
+    .getByLabel("Confirm password", { exact: true })
+    .fill("owner-password-123");
   await page
     .getByRole("button", { name: "Create administrator account" })
     .click();
@@ -131,14 +137,14 @@ test("desktop first run, real catalog, barcode sale, returns, persistence, offli
   await modal.getByLabel("Selling unit", { exact: true }).selectOption("6");
   await modal.getByLabel("Barcode / internal code").fill("MILK-001");
   await modal.getByLabel("Selling price (PKR)", { exact: true }).fill("220");
-  await modal.getByLabel("Reference purchase price (PKR)").fill("150");
+  await modal.getByLabel("Purchase price (PKR)", { exact: true }).fill("150");
   await modal.getByLabel("Track expiry dates").check();
   await modal.getByRole("button", { name: "Add product", exact: true }).click();
   await expect(modal).not.toBeVisible();
   const catalog = await call("catalog");
   const id = catalog.products[0].id;
   const supplier = await call("supplier.save", { name: "Test dairy supplier" });
-  const customer = await call("customer.save", { name: "Test customer" });
+  await call("customer.save", { name: "Test customer" });
   await call("cash.open", { opening: 1000000 });
   const date = new Date().toLocaleDateString("en-CA");
   await call("purchase.complete", {
@@ -504,6 +510,7 @@ test("stock receipt and expense forms, held bills, reports, PDFs, barcode labels
   expect(await call("backup.restore")).toBe(true);
   expect((await call("status")).user).toBeNull();
   await call("login", { username: "owner", password: "owner-password-123" });
+  await page.reload();
   expect(await call("customers")).toHaveLength(1);
   expect(await call("backup.integrity")).toContain("passed");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
@@ -542,8 +549,10 @@ test("Udhar loans, repayment validation, filters, history and persistence", asyn
     .getByRole("button", { name: "Other money loans", exact: true })
     .click();
   await expect(
-    page.getByRole("button", { name: "Purchases", exact: true }),
-  ).toHaveCount(0);
+    page
+      .getByRole("navigation")
+      .getByRole("button", { name: "Purchases", exact: true }),
+  ).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Other money loans", exact: true }),
   ).toBeVisible();

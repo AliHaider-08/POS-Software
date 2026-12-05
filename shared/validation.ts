@@ -52,6 +52,23 @@ export const account = z.object({
   password: newPassword,
   role: z.enum(["admin", "cashier"]).default("cashier"),
 });
+export const registration = account
+  .omit({ role: true })
+  .extend({
+    business_name: text.optional(),
+    address: z.string().trim().max(500).default(""),
+    phone: z.string().trim().max(60).default(""),
+    confirm_password: z.string().max(200).optional(),
+  })
+  .refine(
+    (value) =>
+      value.confirm_password === undefined ||
+      value.password === value.confirm_password,
+    {
+      message: "Passwords do not match.",
+      path: ["confirm_password"],
+    },
+  );
 export const product = z.object({
   id: id.optional(),
   name: text,
@@ -111,6 +128,49 @@ export const purchase = z.object({
     .max(500),
   request_id: z.string().uuid(),
 });
+export const productPurchase = z
+  .object({
+    product: product
+      .extend({
+        id: z.never().optional(),
+        opening_stock: z.never().optional(),
+      })
+      .strict(),
+    purchase: purchase
+      .omit({ items: true })
+      .extend({
+        quantity,
+        expiry_date: date.nullable(),
+        total_cost: money.optional(),
+      })
+      .strict(),
+  })
+  .strict();
+export const receivedPurchase = purchase
+  .extend({
+    items: z
+      .array(
+        z
+          .object({
+            product_id: id.optional(),
+            product: productPurchase.shape.product.optional(),
+            quantity,
+            unit_cost: money,
+            total_cost: money.optional(),
+            batch_number: z.string().trim().max(200).default(""),
+            expiry_date: date.nullable(),
+          })
+          .strict()
+          .refine(
+            (item) =>
+              (item.product_id !== undefined) !== (item.product !== undefined),
+            "Choose an existing product or enter a new product, not both.",
+          ),
+      )
+      .min(1)
+      .max(500),
+  })
+  .strict();
 export const party = z.object({
   id: id.optional(),
   name: text,

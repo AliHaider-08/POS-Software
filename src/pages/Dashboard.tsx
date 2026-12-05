@@ -1,7 +1,6 @@
 import {
   ShoppingCart,
   Truck,
-  TrendingUp,
   Wallet,
   Package,
   Users,
@@ -122,30 +121,24 @@ export default function Dashboard() {
                       : "Receive stock before your next sale"}
                   </h3>
                   <p>
-                    {!d.products
-                      ? "Add your products, add supplier companies, then receive stock before selling."
-                      : !d.suppliers
-                        ? "Your products are registered. Add the supplier companies you buy from, then receive their stock."
-                        : "Your catalog is saved, but no products have sellable stock. Record the supplier purchase quantities and costs in Inventory & Expiry."}
+                    Start in Purchases → New purchase. Select or add the
+                    supplier and save the bill, then open it and select Add to
+                    inventory. Receive stock is also available for goods being
+                    purchased and received together.
                   </p>
                 </div>
                 <button
-                  className="btn"
-                  onClick={() =>
-                    navigate(
-                      !d.products
-                        ? "Products"
-                        : !d.suppliers
-                          ? "Suppliers"
-                          : "Inventory & Expiry",
-                    )
-                  }
+                  className="btn primary"
+                  onClick={() => navigate("Purchases")}
                 >
-                  {!d.products
-                    ? "Add products"
-                    : !d.suppliers
-                      ? "Add suppliers"
-                      : "Receive stock"}
+                  New purchase
+                  <Plus size={17} />
+                </button>
+                <button
+                  className="btn"
+                  onClick={() => navigate("Inventory & Expiry")}
+                >
+                  Receive stock
                   <Plus size={17} />
                 </button>
               </div>

@@ -1,5 +1,9 @@
 // Starting suggestions only. Names, sizes and selling units remain editable.
 import { getCleaningProductSuggestions, getCleaningProfile } from "./cleaning";
+import {
+  getHouseholdProductSuggestions,
+  getHouseholdProfile,
+} from "./household";
 type CategoryProfile =
   | "drinks"
   | "dairy"
@@ -133,16 +137,7 @@ export function getCategoryProductSuggestions(categoryName: string): string[] {
       return getCleaningProductSuggestions();
     // Some stores group pantry staples under Household Items.
     case "household":
-      return [
-        "Sugar",
-        "Rice",
-        "Ghee",
-        "Cooking oil",
-        "Wheat flour",
-        "Tissue",
-        "Broom",
-        "Aluminium foil",
-      ];
+      return getHouseholdProductSuggestions();
     case "grocery":
       return [
         "Sugar",
@@ -240,6 +235,8 @@ function productMeasure(
 ): "weight" | "liquid" | "count" | undefined {
   const product = productName.trim().toLowerCase();
   const category = categoryProfile(categoryName);
+  const household = getHouseholdProfile(categoryName, productName);
+  if (household) return household.measure;
   if (category === "stationery") return "count";
   if (
     (category === "grocery" || category === "household") &&
@@ -308,6 +305,8 @@ export function getProductSizeSuggestions(
   const category = categoryProfile(categoryName);
   const product = productName.trim().toLowerCase();
   if (!product) return categorySubtypeDefaults(categoryName);
+  const household = getHouseholdProfile(categoryName, productName);
+  if (household) return [...household.sizes];
   const cleaning = getCleaningProfile(categoryName, productName);
   if (cleaning) return [...cleaning.sizes];
   if (category === "dairy") {

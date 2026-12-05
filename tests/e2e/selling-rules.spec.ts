@@ -193,6 +193,9 @@ test("all categories suggest realistic selling units and carry their rates throu
         );
       else
         await modal.getByLabel("Barcode / internal code").fill(`UNIT-${index}`);
+      await modal
+        .getByLabel("Stock source", { exact: true })
+        .selectOption("opening");
       if (item.category === "Chicken")
         await modal
           .getByLabel("Chicken total purchase cost (PKR)", { exact: true })

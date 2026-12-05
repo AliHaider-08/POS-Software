@@ -1,10 +1,10 @@
 {
   "name": "saleem-super-store",
-  "productName": "Saleem Super Store",
-  "version": "1.4.1",
+  "productName": "Devzone POS",
+  "version": "1.5.2",
   "private": true,
-  "description": "Offline supermarket management for Saleem Super Store",
-  "author": "Saleem Super Store",
+  "description": "Offline point of sale and store management",
+  "author": "Devzone System",
   "main": "dist-electron/main.cjs",
   "scripts": {
     "dev": "node scripts/dev.mjs",
@@ -48,7 +48,7 @@
   },
   "build": {
     "appId": "pk.saleemsuperstore.desktop",
-    "productName": "Saleem Super Store",
+    "productName": "Devzone POS",
     "directories": {
       "output": "release"
     },

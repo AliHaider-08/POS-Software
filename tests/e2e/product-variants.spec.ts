@@ -68,9 +68,15 @@ test("category, product family and subtype keep separate stock, barcodes and sal
       .selectOption(String(piece.id));
     await modal.getByLabel("Barcode / internal code").fill("PEPSI-1L");
     await modal
+      .getByLabel("Stock source", { exact: true })
+      .selectOption("opening");
+    await modal
       .getByLabel("Reference purchase price (PKR)", { exact: true })
       .fill("100");
     await modal.getByLabel("Selling price (PKR)", { exact: true }).fill("150");
+    await modal
+      .getByLabel("Stock source", { exact: true })
+      .selectOption("opening");
     await modal.getByLabel("Quantity", { exact: true }).fill("10");
     await modal.getByLabel("Expiry date", { exact: true }).fill("2099-06-30");
     await modal
@@ -113,9 +119,15 @@ test("category, product family and subtype keep separate stock, barcodes and sal
     await modal.getByLabel("Subtype / size", { exact: true }).fill("1.5 L");
     await modal.getByLabel("Barcode / internal code").fill("PEPSI-15L");
     await modal
+      .getByLabel("Stock source", { exact: true })
+      .selectOption("opening");
+    await modal
       .getByLabel("Reference purchase price (PKR)", { exact: true })
       .fill("150");
     await modal.getByLabel("Selling price (PKR)", { exact: true }).fill("220");
+    await modal
+      .getByLabel("Stock source", { exact: true })
+      .selectOption("opening");
     await modal.getByLabel("Quantity", { exact: true }).fill("8");
     await modal.getByLabel("Expiry date", { exact: true }).fill("2099-12-31");
     await modal

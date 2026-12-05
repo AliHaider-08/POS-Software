@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import {
   AuthenticationAttempts,
   dummyPasswordHash,
@@ -15,6 +15,7 @@ import { CASHIER_ACTIONS } from "../shared/access";
 import { categorySubtypeDefaults } from "../shared/subtypes";
 import { categoryBrandDefaults } from "../shared/brands";
 import { isChickenCategory, isWeighedChicken } from "../shared/chicken";
+import { validSellingQuantity, sellingQuantityError } from "../shared/selling";
 import {
   khataSummary,
   khataDetail,
@@ -28,6 +29,24 @@ const today = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
+const draftIdentity = (product: Row) =>
+  product.barcode
+    ? `barcode:${product.barcode}`
+    : product.variant
+      ? JSON.stringify([
+          product.category_id,
+          product.name.toLowerCase(),
+          product.variant.toLowerCase(),
+        ])
+      : null;
+const draftDescription = (product: Row) =>
+  JSON.stringify([
+    product.category_id,
+    product.unit_id,
+    product.name.trim().toLowerCase(),
+    (product.variant || "").trim().toLowerCase(),
+    (product.brand || "").trim().toLowerCase(),
+  ]);
 export class StoreService {
   user: User | null = null;
   private failures: AuthenticationAttempts;
@@ -175,23 +194,52 @@ export class StoreService {
         /* The sign-in screen receives a locked session. */
       }
     }
+    const initialized = !!this.one("SELECT id FROM users LIMIT 1");
+    const settings = initialized ? this.settings() : {};
     return {
-      initialized: !!this.one("SELECT id FROM users LIMIT 1"),
+      initialized,
+      business: initialized
+        ? {
+            business_name: settings.business_name,
+            logo_data: settings.logo_data || "",
+            legacy_branding: settings.branding_mode !== "client",
+          }
+        : null,
       user: this.user,
     };
   }
   setup(payload: unknown) {
-    const data = V.account.parse(payload);
+    const registration = V.registration.safeParse(payload);
+    if (!registration.success)
+      throw new Error(
+        registration.error.issues.map((issue) => issue.message).join("\n"),
+      );
+    const data = registration.data;
     return this.db.transaction(() => {
       if (this.status().initialized)
         throw new Error("Administrator already configured.");
+      const business = {
+        business_name: data.business_name || `${data.name}'s store`,
+        address: data.address,
+        phone: data.phone,
+        branding_mode: "client",
+      };
+      for (const [key, value] of Object.entries(business))
+        this.run(
+          "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+          key,
+          JSON.stringify(value),
+        );
       this.run(
         "INSERT INTO users(username,name,password_hash,role_id) VALUES(?,?,?,1)",
         data.username,
         data.name,
         hashPassword(data.password),
       );
-      this.audit("setup", { username: data.username });
+      this.audit("setup", {
+        username: data.username,
+        business_name: business.business_name,
+      });
       return this.login(data);
     })();
   }
@@ -448,6 +496,512 @@ export class StoreService {
       return productId;
     })();
   }
+  purchaseProduct(payload: unknown) {
+    this.requireAdmin();
+    const p = V.productPurchase.parse(payload);
+    const fingerprint = createHash("sha256")
+      .update(JSON.stringify(p))
+      .digest("hex");
+    return this.db.transaction(() => {
+      const existing = this.one(
+        "SELECT id FROM purchases WHERE request_id=?",
+        p.purchase.request_id,
+      );
+      let productId: number;
+      let purchaseId: number;
+      if (existing) {
+        const items = this.all(
+          "SELECT product_id FROM purchase_items WHERE purchase_id=?",
+          existing.id,
+        );
+        const recorded = this.one(
+          "SELECT details FROM audit_logs WHERE action='product_purchase_completed' AND json_extract(details,'$.purchase_id')=? ORDER BY id DESC LIMIT 1",
+          existing.id,
+        );
+        const marker = recorded ? JSON.parse(recorded.details) : null;
+        if (
+          items.length !== 1 ||
+          !marker ||
+          marker.fingerprint !== fingerprint ||
+          marker.product_id !== items[0].product_id
+        )
+          throw new Error(
+            "This purchase request was already used for different details. Reload before recording another purchase.",
+          );
+        productId = items[0].product_id;
+        purchaseId = existing.id;
+      } else {
+        productId = this.saveProduct(p.product);
+        const { quantity, expiry_date, total_cost, ...purchase } = p.purchase;
+        purchaseId = this.completePurchase({
+          ...purchase,
+          items: [
+            {
+              product_id: productId,
+              quantity,
+              unit_cost: p.product.purchase_price,
+              expiry_date,
+              ...(total_cost !== undefined ? { total_cost } : {}),
+            },
+          ],
+        });
+        this.audit("product_purchase_completed", {
+          product_id: productId,
+          purchase_id: purchaseId,
+          request_id: p.purchase.request_id,
+          fingerprint,
+        });
+      }
+      const summary = this.one(
+        "SELECT p.id AS purchase_id,p.invoice,s.name AS supplier_name,p.total,p.paid,(p.total-p.paid) AS unpaid FROM purchases p JOIN suppliers s ON s.id=p.supplier_id WHERE p.id=?",
+        purchaseId,
+      );
+      return { product_id: productId, ...summary };
+    })();
+  }
+  receiveStock(payload: unknown) {
+    this.requireAdmin();
+    const p = V.receivedPurchase.parse(payload);
+    const fingerprint = createHash("sha256")
+      .update(JSON.stringify(p))
+      .digest("hex");
+    return this.db.transaction(() => {
+      const existing = this.one(
+        "SELECT id FROM purchases WHERE request_id=?",
+        p.request_id,
+      );
+      let productIds: number[];
+      let purchaseId: number;
+      if (existing) {
+        const items = this.all(
+          "SELECT product_id FROM purchase_items WHERE purchase_id=? ORDER BY id",
+          existing.id,
+        );
+        const recorded = this.one(
+          "SELECT details FROM audit_logs WHERE action='stock_receipt_completed' AND json_extract(details,'$.purchase_id')=? ORDER BY id DESC LIMIT 1",
+          existing.id,
+        );
+        const marker = recorded ? JSON.parse(recorded.details) : null;
+        productIds = items.map((item) => item.product_id);
+        if (
+          !marker ||
+          marker.fingerprint !== fingerprint ||
+          items.length !== p.items.length ||
+          JSON.stringify(marker.product_ids) !== JSON.stringify(productIds)
+        )
+          throw new Error(
+            "This purchase request was already used for different details. Reload before recording another purchase.",
+          );
+        purchaseId = existing.id;
+      } else {
+        const items = p.items.map(({ product, product_id, ...item }) => ({
+          ...item,
+          product_id: product_id ?? this.saveProduct(product),
+        }));
+        productIds = items.map((item) => item.product_id);
+        purchaseId = this.completePurchase({ ...p, items });
+        this.audit("stock_receipt_completed", {
+          purchase_id: purchaseId,
+          request_id: p.request_id,
+          product_ids: productIds,
+          fingerprint,
+        });
+      }
+      const summary = this.one(
+        "SELECT id AS purchase_id,invoice,total,paid,(total-paid) AS unpaid FROM purchases WHERE id=?",
+        purchaseId,
+      );
+      return { ...summary, product_ids: productIds };
+    })();
+  }
+  private registerPurchaseProduct(product: Row) {
+    const identity = draftIdentity(product);
+    if (!identity) return null;
+    const description = draftDescription(product);
+    const link = this.one(
+      "SELECT * FROM purchase_product_links WHERE identity=?",
+      identity,
+    );
+    if (link && link.description !== description)
+      throw new Error(
+        "This pending barcode or subtype belongs to different product details. Select the correct existing product or use a different barcode.",
+      );
+    this.run(
+      "INSERT OR IGNORE INTO purchase_product_links(identity,description) VALUES(?,?)",
+      identity,
+      description,
+    );
+    return this.one(
+      "SELECT * FROM purchase_product_links WHERE identity=?",
+      identity,
+    );
+  }
+  private receivePurchaseProduct(product: Row) {
+    const link = this.registerPurchaseProduct(product);
+    if (link?.product_id) return link.product_id as number;
+    const candidate = product.barcode
+      ? this.one(
+          "SELECT p.*,COALESCE(f.name,p.name) AS name,COALESCE(b.name,'') AS brand FROM barcodes c JOIN products p ON p.id=c.product_id LEFT JOIN product_families f ON f.id=p.family_id LEFT JOIN brands b ON b.id=p.brand_id WHERE c.code=?",
+          product.barcode,
+        )
+      : product.variant
+        ? this.one(
+            "SELECT p.*,f.name AS name,COALESCE(b.name,'') AS brand FROM products p JOIN product_families f ON f.id=p.family_id LEFT JOIN brands b ON b.id=p.brand_id WHERE f.category_id=? AND f.name=? COLLATE NOCASE AND p.variant=? COLLATE NOCASE",
+            product.category_id,
+            product.name,
+            product.variant,
+          )
+        : null;
+    if (candidate && draftDescription(candidate) !== draftDescription(product))
+      throw new Error(
+        "This barcode or subtype now belongs to a different product. Resolve this purchase line to the correct existing product before receiving it.",
+      );
+    const id = candidate?.id ?? this.saveProduct(product);
+    if (link)
+      this.run(
+        "UPDATE purchase_product_links SET product_id=? WHERE identity=?",
+        id,
+        link.identity,
+      );
+    return id as number;
+  }
+  resolvePurchaseProduct(payload: unknown) {
+    this.requireAdmin();
+    const p = z
+      .object({
+        purchase_id: V.id,
+        line_index: z.number().int().min(0),
+        product_id: V.id,
+      })
+      .strict()
+      .parse(payload);
+    return this.db.transaction(() => {
+      const purchase = this.purchaseDetail(p.purchase_id);
+      if (purchase.inventory_status !== "pending")
+        throw new Error("Only pending purchase lines can be resolved.");
+      const document = this.one(
+        "SELECT data FROM purchase_documents WHERE purchase_id=?",
+        p.purchase_id,
+      );
+      const saved = JSON.parse(document.data);
+      const item = saved.items[p.line_index];
+      const product = this.one(
+        "SELECT * FROM products WHERE id=? AND active=1",
+        p.product_id,
+      );
+      if (!item || !product || product.unit_id !== item.unit_id)
+        throw new Error(
+          "Choose an active product with the same selling unit as this purchase line.",
+        );
+      saved.resolved_product_ids = {
+        ...saved.resolved_product_ids,
+        [p.line_index]: p.product_id,
+      };
+      this.run(
+        "UPDATE purchase_documents SET data=? WHERE purchase_id=?",
+        JSON.stringify(saved),
+        p.purchase_id,
+      );
+      this.audit("purchase_product_resolved", p);
+      return this.purchaseDetail(p.purchase_id);
+    })();
+  }
+  savePurchase(payload: unknown) {
+    this.requireAdmin();
+    const p = V.receivedPurchase.parse(payload);
+    const fingerprint = createHash("sha256")
+      .update(JSON.stringify(p))
+      .digest("hex");
+    return this.db.transaction(() => {
+      const existing = this.one(
+        "SELECT id FROM purchases WHERE request_id=?",
+        p.request_id,
+      );
+      if (existing) {
+        const document = this.one(
+          "SELECT fingerprint FROM purchase_documents WHERE purchase_id=?",
+          existing.id,
+        );
+        if (document?.fingerprint !== fingerprint)
+          throw new Error(
+            "This purchase request was already used for different details. Reload before recording another purchase.",
+          );
+        return this.purchaseDetail(existing.id);
+      }
+      this.method(p.payment_method);
+      if (!this.one("SELECT id FROM suppliers WHERE id=?", p.supplier_id))
+        throw new Error("Supplier not found.");
+      if (p.date > today())
+        throw new Error("Purchase date cannot be in the future.");
+      const barcodes = new Set<string>();
+      const variants = new Set<string>();
+      const items = p.items.map((item) => {
+        const product = item.product
+          ? {
+              ...item.product,
+              category: this.one(
+                "SELECT name FROM categories WHERE id=?",
+                item.product.category_id,
+              )?.name,
+              unit: this.one(
+                "SELECT name FROM units WHERE id=?",
+                item.product.unit_id,
+              )?.name,
+            }
+          : this.one(
+              "SELECT p.*,c.name AS category,u.name AS unit FROM products p JOIN categories c ON c.id=p.category_id JOIN units u ON u.id=p.unit_id WHERE p.id=?",
+              item.product_id,
+            );
+        if (!product?.active || !product.category || !product.unit)
+          throw new Error("Product, category or selling unit unavailable.");
+        if (isChickenCategory(product.category) && product.unit !== "Kilogram")
+          throw new Error(
+            "Chicken products must use Kilogram as their selling unit.",
+          );
+        if (item.product?.barcode) {
+          if (
+            barcodes.has(item.product.barcode) ||
+            this.one(
+              "SELECT id FROM barcodes WHERE code=?",
+              item.product.barcode,
+            )
+          )
+            throw new Error(
+              "This barcode is already assigned. Select its existing product or use a different barcode.",
+            );
+          barcodes.add(item.product.barcode);
+        }
+        if (item.product?.variant) {
+          const key = `${product.category_id}:${product.name.toLowerCase()}:${product.variant.toLowerCase()}`;
+          if (
+            variants.has(key) ||
+            this.one(
+              "SELECT p.id FROM products p JOIN product_families f ON f.id=p.family_id WHERE f.category_id=? AND f.name=? COLLATE NOCASE AND p.variant=? COLLATE NOCASE",
+              product.category_id,
+              product.name,
+              product.variant,
+            )
+          )
+            throw new Error(
+              "This product subtype already exists. Select its existing product instead.",
+            );
+          variants.add(key);
+        }
+        const name = item.product?.variant
+          ? `${product.name} · ${product.variant}`
+          : product.name;
+        if (name.length > 200)
+          throw new Error(
+            "Product name and subtype together must be 200 characters or fewer.",
+          );
+        if (product.expiry_tracking && !item.expiry_date)
+          throw new Error(`Expiry date required for ${name}.`);
+        if (item.expiry_date && item.expiry_date < p.date)
+          throw new Error("Expiry cannot precede purchase date.");
+        if (
+          item.total_cost !== undefined &&
+          !isWeighedChicken(product.category, product.unit)
+        )
+          throw new Error(
+            "Total purchase cost entry requires a Chicken product sold by Kilogram.",
+          );
+        const unitCost =
+          item.total_cost === undefined
+            ? item.unit_cost
+            : V.money.parse(V.prorate(item.total_cost, 1000, item.quantity));
+        if (item.product) this.registerPurchaseProduct(item.product);
+        return {
+          product_id: item.product_id ?? null,
+          product: name,
+          unit: product.unit,
+          unit_id: product.unit_id,
+          quantity: item.quantity,
+          unit_cost: unitCost,
+          total: item.total_cost ?? V.rounded(unitCost, item.quantity),
+          batch_number: item.batch_number,
+          expiry_date: item.expiry_date,
+        };
+      });
+      const total = V.money.parse(
+        items.reduce((sum, item) => sum + item.total, 0),
+      );
+      if (p.paid > total)
+        throw new Error("Paid amount exceeds purchase total.");
+      const invoice = this.invoice("PUR", "purchases");
+      const id = Number(
+        this.run(
+          "INSERT INTO purchases(invoice,supplier_id,date,total,paid,reference,payment_method,user_id,request_id,inventory_status) VALUES(?,?,?,?,?,?,?,?,?,'pending')",
+          invoice,
+          p.supplier_id,
+          p.date,
+          total,
+          p.paid,
+          p.reference,
+          p.payment_method,
+          this.user!.id,
+          p.request_id,
+        ).lastInsertRowid,
+      );
+      this.run(
+        "INSERT INTO purchase_documents(purchase_id,fingerprint,data) VALUES(?,?,?)",
+        id,
+        fingerprint,
+        JSON.stringify({ request: p, items }),
+      );
+      this.run(
+        "UPDATE suppliers SET balance=balance+? WHERE id=?",
+        total - p.paid,
+        p.supplier_id,
+      );
+      if (p.paid)
+        this.run(
+          "INSERT INTO payments(kind,supplier_id,purchase_id,amount,payment_method,user_id,date) VALUES('purchase',?,?,?,?,?,?)",
+          p.supplier_id,
+          id,
+          p.paid,
+          p.payment_method,
+          this.user!.id,
+          p.date,
+        );
+      this.cash(-p.paid, "purchase", invoice, p.payment_method);
+      this.audit("purchase_saved", { id, total, inventory_status: "pending" });
+      return this.purchaseDetail(id);
+    })();
+  }
+  stockPurchase(payload: unknown) {
+    this.requireAdmin();
+    const id = V.id.parse(payload);
+    return this.db.transaction(() => {
+      const purchase = this.purchaseDetail(id);
+      if (purchase.inventory_status === "received") return purchase;
+      const document = this.one(
+        "SELECT data FROM purchase_documents WHERE purchase_id=?",
+        id,
+      );
+      if (!document) throw new Error("Saved purchase details are unavailable.");
+      const saved = JSON.parse(document.data);
+      const request = V.receivedPurchase.parse(saved.request);
+      const items = request.items.map((item, index) => {
+        const productId =
+          saved.resolved_product_ids?.[index] ??
+          item.product_id ??
+          this.receivePurchaseProduct(item.product!);
+        const product = this.one(
+          "SELECT p.*,u.name AS unit,c.name AS category FROM products p JOIN units u ON u.id=p.unit_id JOIN categories c ON c.id=p.category_id WHERE p.id=?",
+          productId,
+        );
+        if (!product?.active)
+          throw new Error(
+            "A purchased product is unavailable. Reactivate it before adding this purchase to inventory.",
+          );
+        if (product.unit_id !== saved.items[index].unit_id)
+          throw new Error(
+            "A purchased product's selling unit has changed. Restore its original unit before adding this purchase to inventory.",
+          );
+        if (isChickenCategory(product.category) && product.unit !== "Kilogram")
+          throw new Error(
+            "Chicken products must use Kilogram as their selling unit.",
+          );
+        if (product.expiry_tracking && !item.expiry_date)
+          throw new Error(
+            `Expiry date required for ${product.name}. Restore its purchase-time expiry setting before receiving this bill.`,
+          );
+        return {
+          ...item,
+          product_id: productId,
+          unit_cost: saved.items[index].unit_cost,
+        };
+      });
+      this.addPurchaseStock(purchase, items);
+      this.run(
+        "UPDATE purchases SET inventory_status='received',received_at=datetime('now','localtime') WHERE id=?",
+        id,
+      );
+      this.audit("purchase_stock_received", {
+        id,
+        product_ids: items.map((item) => item.product_id),
+      });
+      return this.purchaseDetail(id);
+    })();
+  }
+  purchaseDetail(id: number): Row {
+    const purchase = this.one(
+      "SELECT p.*,s.name AS supplier FROM purchases p JOIN suppliers s ON s.id=p.supplier_id WHERE p.id=?",
+      id,
+    );
+    if (!purchase) throw new Error("Purchase invoice not found.");
+    const stocked = this.all(
+      "SELECT i.*,i.product_name AS product,i.unit_name AS unit,b.batch_number,b.expiry_date FROM purchase_items i JOIN product_batches b ON b.id=i.batch_id WHERE i.purchase_id=? ORDER BY i.id",
+      id,
+    );
+    const document = this.one(
+      "SELECT data FROM purchase_documents WHERE purchase_id=?",
+      id,
+    );
+    const saved = document ? JSON.parse(document.data) : null;
+    const items = saved
+      ? (saved.items as Row[]).map((item, index) => ({
+          ...item,
+          ...stocked[index],
+          product: item.product,
+          unit: item.unit,
+          resolved_product_id: saved.resolved_product_ids?.[index] ?? null,
+        }))
+      : stocked;
+    return { ...purchase, unpaid: purchase.total - purchase.paid, items };
+  }
+  private addPurchaseStock(
+    purchase: Row,
+    items: z.infer<typeof V.purchase>["items"],
+  ) {
+    for (const [index, item] of items.entries()) {
+      const lineTotal =
+        item.total_cost ?? V.rounded(item.unit_cost, item.quantity);
+      const batch = Number(
+        this.run(
+          "INSERT INTO product_batches(product_id,purchase_id,batch_number,purchase_date,expiry_date,received,remaining,unit_cost,supplier_id,cost_remaining) VALUES(?,?,?,?,?,?,?,?,?,?)",
+          item.product_id,
+          purchase.id,
+          item.batch_number || `${purchase.invoice}-${index + 1}`,
+          purchase.date,
+          item.expiry_date,
+          item.quantity,
+          item.quantity,
+          item.unit_cost,
+          purchase.supplier_id,
+          lineTotal,
+        ).lastInsertRowid,
+      );
+      this.run(
+        "INSERT INTO purchase_items(purchase_id,product_id,batch_id,quantity,unit_cost,total,product_name,unit_name) VALUES(?,?,?,?,?,?,?,?)",
+        purchase.id,
+        item.product_id,
+        batch,
+        item.quantity,
+        item.unit_cost,
+        lineTotal,
+        this.one("SELECT name FROM products WHERE id=?", item.product_id).name,
+        this.one(
+          "SELECT u.name FROM products p JOIN units u ON u.id=p.unit_id WHERE p.id=?",
+          item.product_id,
+        ).name,
+      );
+      this.run(
+        "UPDATE products SET purchase_price=? WHERE id=?",
+        item.unit_cost,
+        item.product_id,
+      );
+      this.move(
+        item.product_id,
+        batch,
+        item.quantity,
+        "purchase",
+        purchase.invoice,
+        "",
+        lineTotal,
+      );
+    }
+  }
   completePurchase(payload: unknown) {
     this.requireAdmin();
     const p = V.purchase.parse(payload);
@@ -505,48 +1059,14 @@ export class StoreService {
           p.request_id,
         ).lastInsertRowid,
       );
-      for (const [index, item] of p.items.entries()) {
-        const lineTotal =
-          item.total_cost ?? V.rounded(item.unit_cost, item.quantity);
-        const batch = Number(
-          this.run(
-            "INSERT INTO product_batches(product_id,purchase_id,batch_number,purchase_date,expiry_date,received,remaining,unit_cost,supplier_id,cost_remaining) VALUES(?,?,?,?,?,?,?,?,?,?)",
-            item.product_id,
-            purchaseId,
-            item.batch_number || `${invoice}-${index + 1}`,
-            p.date,
-            item.expiry_date,
-            item.quantity,
-            item.quantity,
-            item.unit_cost,
-            p.supplier_id,
-            lineTotal,
-          ).lastInsertRowid,
-        );
-        this.run(
-          "INSERT INTO purchase_items(purchase_id,product_id,batch_id,quantity,unit_cost,total) VALUES(?,?,?,?,?,?)",
-          purchaseId,
-          item.product_id,
-          batch,
-          item.quantity,
-          item.unit_cost,
-          lineTotal,
-        );
-        this.run(
-          "UPDATE products SET purchase_price=? WHERE id=?",
-          item.unit_cost,
-          item.product_id,
-        );
-        this.move(
-          item.product_id,
-          batch,
-          item.quantity,
-          "purchase",
-          invoice,
-          "",
-          lineTotal,
-        );
-      }
+      this.addPurchaseStock(
+        { id: purchaseId, invoice, date: p.date, supplier_id: p.supplier_id },
+        p.items,
+      );
+      this.run(
+        "UPDATE purchases SET received_at=datetime('now','localtime') WHERE id=?",
+        purchaseId,
+      );
       this.run(
         "UPDATE suppliers SET balance=balance+? WHERE id=?",
         total - p.paid,
@@ -554,12 +1074,13 @@ export class StoreService {
       );
       if (p.paid)
         this.run(
-          "INSERT INTO payments(kind,supplier_id,purchase_id,amount,payment_method,user_id) VALUES('purchase',?,?,?,?,?)",
+          "INSERT INTO payments(kind,supplier_id,purchase_id,amount,payment_method,user_id,date) VALUES('purchase',?,?,?,?,?,?)",
           p.supplier_id,
           purchaseId,
           p.paid,
           p.payment_method,
           this.user!.id,
+          p.date,
         );
       this.cash(-p.paid, "purchase", invoice, p.payment_method);
       this.audit("purchase_completed", { id: purchaseId, total });
@@ -586,10 +1107,14 @@ export class StoreService {
           throw new Error("Combine duplicate product lines.");
         productIds.add(item.product_id);
         const product = this.one(
-          "SELECT * FROM products WHERE id=? AND active=1",
+          "SELECT p.*,u.name AS unit FROM products p JOIN units u ON u.id=p.unit_id WHERE p.id=? AND p.active=1",
           item.product_id,
         );
         if (!product) throw new Error("Product unavailable.");
+        if (!validSellingQuantity(item.quantity, product.unit))
+          throw new Error(
+            `${product.name}: ${sellingQuantityError(product.unit)}`,
+          );
         if (
           this.user!.role !== "admin" &&
           item.unit_price !== product.selling_price &&
@@ -1192,6 +1717,30 @@ export class StoreService {
       ),
     };
   }
+  suppliers(id?: number) {
+    return this.all(
+      `SELECT s.*,
+        COALESCE(p.purchase_total,0) AS purchase_total,
+        COALESCE(p.paid_at_purchase,0) AS paid_at_purchase,
+        COALESCE(pay.later_payments,0) AS later_payments,
+        COALESCE(p.paid_at_purchase,0)+COALESCE(pay.later_payments,0) AS total_paid,
+        pay.last_payment_date
+      FROM suppliers s
+      LEFT JOIN (
+        SELECT supplier_id,SUM(total) AS purchase_total,SUM(paid) AS paid_at_purchase
+        FROM purchases GROUP BY supplier_id
+      ) p ON p.supplier_id=s.id
+      LEFT JOIN (
+        SELECT supplier_id,
+          SUM(CASE WHEN kind='supplier' THEN amount ELSE 0 END) AS later_payments,
+          MAX(CASE WHEN date(date,'+0 days')=date THEN date ELSE date(created_at) END) AS last_payment_date
+        FROM payments WHERE kind IN ('purchase','supplier') GROUP BY supplier_id
+      ) pay ON pay.supplier_id=s.id
+      ${id === undefined ? "" : "WHERE s.id=?"}
+      ORDER BY s.name`,
+      ...(id === undefined ? [] : [id]),
+    );
+  }
   saveParty(kind: "customers" | "suppliers", payload: unknown) {
     this.requireAdmin();
     const p = V.party.parse(payload);
@@ -1508,13 +2057,13 @@ export class StoreService {
       case "supplier-payments": {
         const customer = p.type === "customer-payments";
         return this.all(
-          `SELECT p.created_at,t.name,p.kind,p.amount,p.payment_method,p.note FROM payments p JOIN ${customer ? "customers" : "suppliers"} t ON t.id=p.${customer ? "customer" : "supplier"}_id WHERE date(p.created_at) BETWEEN ? AND ? ORDER BY p.id DESC`,
+          `SELECT COALESCE(NULLIF(p.date,''),date(p.created_at)) AS date,p.created_at,t.name,p.kind,p.amount,p.payment_method,p.note FROM payments p JOIN ${customer ? "customers" : "suppliers"} t ON t.id=p.${customer ? "customer" : "supplier"}_id WHERE COALESCE(NULLIF(p.date,''),date(p.created_at)) BETWEEN ? AND ? ORDER BY COALESCE(NULLIF(p.date,''),date(p.created_at)) DESC,p.id DESC`,
           ...range,
         );
       }
       case "payment-methods":
         return this.all(
-          "SELECT payment_method,SUM(CASE WHEN kind IN ('sale','customer') THEN amount WHEN kind IN ('refund','purchase','supplier') THEN -amount END) AS net_amount FROM payments WHERE date(created_at) BETWEEN ? AND ? GROUP BY payment_method",
+          "SELECT payment_method,SUM(CASE WHEN kind IN ('sale','customer') THEN amount WHEN kind IN ('refund','purchase','supplier') THEN -amount END) AS net_amount FROM payments WHERE COALESCE(NULLIF(date,''),date(created_at)) BETWEEN ? AND ? GROUP BY payment_method",
           ...range,
         );
       case "product-sales":
@@ -1565,6 +2114,80 @@ export class StoreService {
         ];
       }
     }
+  }
+  private historyPage(kind: "sales" | "purchases", payload: unknown) {
+    this.requireAdmin();
+    const p = z
+      .object({
+        page: z.number().int().min(1).max(10_000_000).default(1),
+        page_size: z.number().int().min(1).max(100).default(50),
+        search: z.string().max(200).default(""),
+        date: z.union([V.date, z.literal("")]).default(""),
+        payment_method: z.string().max(200).default(""),
+        cashier_id: V.id.nullable().default(null),
+        status: z.enum(["all", "pending", "received"]).default("all"),
+      })
+      .strict()
+      .parse(payload ?? {});
+    const sales = kind === "sales";
+    const alias = sales ? "s" : "p";
+    const join = sales
+      ? "sales s JOIN users u ON u.id=s.user_id LEFT JOIN customers c ON c.id=s.customer_id"
+      : "purchases p JOIN suppliers t ON t.id=p.supplier_id";
+    const conditions: string[] = [];
+    const values: (string | number)[] = [];
+    if (p.search) {
+      conditions.push(
+        `instr(lower(${sales ? "s.invoice || ' ' || COALESCE(c.name,'Walk-in')" : "p.invoice || ' ' || t.name || ' ' || p.reference"}),lower(?))>0`,
+      );
+      values.push(p.search);
+    }
+    if (p.date) {
+      conditions.push(
+        sales
+          ? "s.created_at>=? AND s.created_at<date(?,'+1 day')"
+          : "p.date=?",
+      );
+      values.push(p.date);
+      if (sales) values.push(p.date);
+    }
+    if (p.payment_method) {
+      conditions.push(`${alias}.payment_method=?`);
+      values.push(p.payment_method);
+    }
+    if (sales && p.cashier_id) {
+      conditions.push("s.user_id=?");
+      values.push(p.cashier_id);
+    }
+    if (!sales && p.status !== "all") {
+      conditions.push("p.inventory_status=?");
+      values.push(p.status);
+    }
+    const where = conditions.length ? ` WHERE ${conditions.join(" AND ")}` : "";
+    const total = this.one(
+      `SELECT COUNT(*) AS n FROM ${join}${where}`,
+      ...values,
+    ).n;
+    const page = Math.min(p.page, Math.max(1, Math.ceil(total / p.page_size)));
+    const rows = this.all(
+      `SELECT ${alias}.*,${sales ? "u.name AS cashier,u.username AS cashier_username,c.name AS customer" : "t.name AS supplier"} FROM ${join}${where} ORDER BY ${alias}.id DESC LIMIT ? OFFSET ?`,
+      ...values,
+      p.page_size,
+      (page - 1) * p.page_size,
+    );
+    return {
+      rows: sales ? rows.map((row) => this.visibleSale(row)) : rows,
+      total,
+      page,
+      page_size: p.page_size,
+      ...(sales
+        ? {
+            cashiers: this.all(
+              "SELECT DISTINCT u.id,u.name,u.username FROM users u JOIN sales s ON s.user_id=u.id ORDER BY u.name,u.id",
+            ),
+          }
+        : {}),
+    };
   }
   dispatch(action: string, payload: unknown = {}): any {
     if (action === "status") return this.status();
@@ -1651,6 +2274,8 @@ export class StoreService {
         return this.dashboard();
       case "product.save":
         return this.saveProduct(payload);
+      case "product.purchase":
+        return this.purchaseProduct(payload);
       case "category.save": {
         this.requireAdmin();
         const p = z
@@ -1728,6 +2353,14 @@ export class StoreService {
         return this.visibleSale(this.completeSale(payload));
       case "purchase.complete":
         return this.completePurchase(payload);
+      case "purchase.receive":
+        return this.receiveStock(payload);
+      case "purchase.save":
+        return this.savePurchase(payload);
+      case "purchase.stock":
+        return this.stockPurchase(payload);
+      case "purchase.resolve":
+        return this.resolvePurchaseProduct(payload);
       case "sales": {
         const rows = this.all(
           "SELECT s.*,u.name AS cashier,u.username AS cashier_username,c.name AS customer FROM sales s JOIN users u ON u.id=s.user_id LEFT JOIN customers c ON c.id=s.customer_id " +
@@ -1737,6 +2370,10 @@ export class StoreService {
         );
         return rows.map((row) => this.visibleSale(row));
       }
+      case "sales.page":
+        return this.historyPage("sales", payload);
+      case "purchases.page":
+        return this.historyPage("purchases", payload);
       case "sale.detail": {
         const p = V.id.parse(payload);
         const sale = this.saleDetail(p);
@@ -1754,16 +2391,7 @@ export class StoreService {
       case "purchase.detail": {
         this.requireAdmin();
         const p = V.id.parse(payload);
-        return {
-          ...this.one(
-            "SELECT p.*,s.name AS supplier FROM purchases p JOIN suppliers s ON s.id=p.supplier_id WHERE p.id=?",
-            p,
-          ),
-          items: this.all(
-            "SELECT i.*,p.name AS product,u.name AS unit,b.batch_number,b.expiry_date FROM purchase_items i JOIN products p ON p.id=i.product_id JOIN units u ON u.id=p.unit_id JOIN product_batches b ON b.id=i.batch_id WHERE i.purchase_id=?",
-            p,
-          ),
-        };
+        return this.purchaseDetail(p);
       }
       case "inventory":
         this.requireAdmin();
@@ -1899,9 +2527,11 @@ export class StoreService {
         };
       }
       case "customers":
+        this.requireAdmin();
+        return this.all("SELECT * FROM customers ORDER BY name");
       case "suppliers":
         this.requireAdmin();
-        return this.all(`SELECT * FROM ${action} ORDER BY name`);
+        return this.suppliers();
       case "customer.save":
         return this.saveParty("customers", payload);
       case "supplier.save":
@@ -1919,10 +2549,10 @@ export class StoreService {
                   p.id,
                 )
               : [],
-          party: this.one(
-            `SELECT * FROM ${p.kind === "customer" ? "customers" : "suppliers"} WHERE id=?`,
-            p.id,
-          ),
+          party:
+            p.kind === "supplier"
+              ? this.suppliers(p.id)[0]
+              : this.one("SELECT * FROM customers WHERE id=?", p.id),
           transactions:
             p.kind === "customer"
               ? this.all(
@@ -1930,7 +2560,7 @@ export class StoreService {
                   p.id,
                 )
               : this.all(
-                  "SELECT invoice,date AS created_at,total,paid FROM purchases WHERE supplier_id=? ORDER BY id DESC",
+                  "SELECT id,invoice,date AS created_at,total,paid FROM purchases WHERE supplier_id=? ORDER BY id DESC",
                   p.id,
                 ),
           payments: this.all(

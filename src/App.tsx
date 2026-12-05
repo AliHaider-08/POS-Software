@@ -21,8 +21,11 @@ import {
   CircleHelp,
   PanelLeftClose,
   PanelLeftOpen,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { api, Field, Form, State, Toast, useApp } from "./lib";
+import type { Row } from "../shared/types";
 import storeLogo from "./Images/LogoSaleem.png";
 import DigitalClock from "./components/DigitalClock";
 import BismillahBanner from "./components/BismillahBanner";
@@ -30,7 +33,7 @@ import SessionGuard from "./components/SessionGuard";
 import Dashboard from "./pages/Dashboard";
 import POS from "./pages/POS";
 import { Products, Categories, Parties } from "./pages/Catalog";
-import { Sales, Inventory } from "./pages/Transactions";
+import { Sales, Inventory, Purchases } from "./pages/Transactions";
 import Udhar from "./pages/Udhar";
 import {
   ExpensesCash,
@@ -53,6 +56,7 @@ const groups = [
       ["Categories", Tags],
       ["Udhar / Loans", HandCoins],
       ["Sales History", ReceiptText],
+      ["Purchases", ShoppingCart],
       ["Inventory & Expiry", Boxes],
       ["Customers", Users],
       ["Suppliers", ContactRound],
@@ -70,15 +74,18 @@ const groups = [
 ] as const;
 
 export default function App() {
-  const { user, page, setUser, navigate, revision } = useApp();
+  const { user, page, setUser, navigate, revision, preferences } = useApp();
+  const [branding, setBranding] = useState<Row>({});
   const [initialized, setInitialized] = useState<boolean>();
   const [error, setError] = useState("");
   const [collapsed, setCollapsed] = useState(false);
   const [help, setHelp] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   useEffect(() => {
     api("status")
       .then((v) => {
         setInitialized(v.initialized);
+        setBranding(v.business || {});
         if (v.user) setUser(v.user);
       })
       .catch((e) => setError(e.message));
@@ -86,18 +93,43 @@ export default function App() {
   useEffect(() => {
     if (user)
       api("catalog")
-        .then((value) => useApp.setState({ preferences: value.settings }))
+        .then((value) => {
+          useApp.setState({ preferences: value.settings });
+          setBranding({
+            business_name: value.settings.business_name,
+            logo_data: value.settings.logo_data,
+            legacy_branding: value.settings.branding_mode !== "client",
+          });
+        })
         .catch(() => {});
   }, [user?.id, revision]);
+  const businessName =
+    (user ? preferences.business_name : branding.business_name) ||
+    branding.business_name ||
+    "Devzone POS";
+  const businessLogo =
+    (user ? preferences.logo_data : branding.logo_data) ||
+    branding.logo_data ||
+    ((
+      user && preferences.business_name
+        ? preferences.branding_mode !== "client"
+        : branding.legacy_branding === true
+    )
+      ? storeLogo
+      : "");
+  useEffect(() => {
+    document.title = `${businessName} · Devzone POS`;
+  }, [businessName]);
   if (error)
     return (
       <main className="auth-page">
         <div className="auth-card">
           <Store size={40} />
-          <h1>Saleem Super Store</h1>
+          <h1>Devzone POS</h1>
           <p>{error}</p>
           <p>
-            Run <code>npm run dev</code> to open the desktop application.
+            Close the application and open it again. If the problem continues,
+            contact your software provider.
           </p>
         </div>
       </main>
@@ -113,13 +145,7 @@ export default function App() {
       <>
         <main className="auth-page">
           <aside className="auth-brand">
-            <div className="brand brand-image">
-              <img
-                className="brand-logo"
-                src={storeLogo}
-                alt="Saleem Super Store"
-              />
-            </div>
+            <StoreBrand name={businessName} logo={businessLogo} />
             <div>
               <span className="eyebrow">YOUR STORE. SIMPLY MANAGED.</span>
               <BismillahBanner />
@@ -160,8 +186,8 @@ export default function App() {
               </h2>
               <p>
                 {initialized
-                  ? "Sign in to your Saleem Super Store workspace."
-                  : "Create your administrator account to get started."}
+                  ? `Sign in to your ${businessName} workspace.`
+                  : "Register your business and create its owner account. Setup is saved only on this computer."}
               </p>
               <Form
                 submit={
@@ -172,26 +198,97 @@ export default function App() {
                     username: f.get("username"),
                     password: f.get("password"),
                     name: f.get("name") || "Administrator",
+                    ...(!initialized
+                      ? {
+                          business_name: f.get("business_name"),
+                          address: f.get("address") || "",
+                          phone: f.get("phone") || "",
+                          confirm_password: f.get("confirm_password"),
+                        }
+                      : {}),
                   });
+                  if (!initialized)
+                    setBranding({
+                      business_name: String(f.get("business_name")),
+                      logo_data: "",
+                    });
                   setInitialized(true);
+                  setShowPassword(false);
                   setUser(u);
                 }}
               >
                 {!initialized && (
-                  <Field label="Your name" name="name" required />
+                  <>
+                    <h3 className="setup-section-title">1. Your business</h3>
+                    <Field
+                      label="Store / business name"
+                      name="business_name"
+                      required
+                    />
+                    <details className="setup-contact">
+                      <summary>Store contact details (optional)</summary>
+                      <Field label="Store phone" name="phone" />
+                      <Field
+                        label="Store address"
+                        name="address"
+                        type="textarea"
+                      />
+                    </details>
+                    <h3 className="setup-section-title">2. Owner account</h3>
+                    <Field label="Your name" name="name" required />
+                  </>
                 )}
                 <Field label="Username" name="username" required />
-                <Field
-                  label="Password"
-                  name="password"
-                  type="password"
-                  required
-                  help={
-                    !initialized
-                      ? "Use a password or passphrase with at least 12 characters. There is no default password."
-                      : undefined
-                  }
-                />
+                <div className="field">
+                  <label htmlFor="auth-password">
+                    Password <b>*</b>
+                  </label>
+                  <div className="auth-password-input">
+                    <input
+                      id="auth-password"
+                      name="password"
+                      aria-label="Password"
+                      type={showPassword ? "text" : "password"}
+                      autoComplete={
+                        initialized ? "current-password" : "new-password"
+                      }
+                      aria-describedby={
+                        !initialized ? "auth-password-help" : undefined
+                      }
+                      required
+                    />
+                    <button
+                      type="button"
+                      className="auth-password-toggle"
+                      aria-label={
+                        showPassword ? "Hide password" : "Show password"
+                      }
+                      aria-pressed={showPassword}
+                      aria-controls="auth-password"
+                      onClick={() => setShowPassword((visible) => !visible)}
+                    >
+                      {showPassword ? (
+                        <EyeOff size={18} aria-hidden="true" />
+                      ) : (
+                        <Eye size={18} aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
+                  {!initialized && (
+                    <small id="auth-password-help">
+                      Use a password or passphrase with at least 12 characters.
+                      There is no default password.
+                    </small>
+                  )}
+                </div>
+                {!initialized && (
+                  <Field
+                    label="Confirm password"
+                    name="confirm_password"
+                    type="password"
+                    required
+                  />
+                )}
               </Form>
               <div className="auth-offline">
                 <ShieldCheck size={16} />
@@ -199,7 +296,7 @@ export default function App() {
               </div>
             </div>
             <footer className="auth-copyright">
-              <span>Saleem Super Store · Store Management System</span>
+              <span>Devzone POS · Store Management System</span>
               <span className="auth-developer">
                 Developed by <strong>Devzone System</strong>
               </span>
@@ -225,6 +322,7 @@ export default function App() {
     Categories: <Categories />,
     "Udhar / Loans": <Udhar />,
     "Sales History": <Sales />,
+    Purchases: <Purchases />,
     "Inventory & Expiry": <Inventory />,
     Customers: <Parties kind="customer" />,
     Suppliers: <Parties kind="supplier" />,
@@ -237,13 +335,7 @@ export default function App() {
     <div className={`app ${collapsed ? "collapsed" : ""}`}>
       <SessionGuard />
       <aside className="sidebar">
-        <div className="brand brand-image">
-          <img
-            className="brand-logo"
-            src={storeLogo}
-            alt="Saleem Super Store"
-          />
-        </div>
+        <StoreBrand name={businessName} logo={businessLogo} />
         <nav>
           {navigation.map((group) => (
             <div className="nav-group" key={group.label}>
@@ -361,11 +453,13 @@ export default function App() {
                     "Scan or search for products, check quantities, enter payment and complete the sale. Use Open register in POS and enter the starting cash before taking cash payments. Your products and stock are managed by the administrator. Discounts, price changes and khata sales follow the administrator's permissions."
                   ) : (
                     <>
-                      Open a cash register in POS or Expenses & Cash, add
-                      products and suppliers, then receive stock in Inventory &
-                      Expiry. Track money lent and borrowed in Udhar / Loans.
-                      Use POS to scan a barcode and press Enter. Configure an
-                      backup folder in Backup & Restore.
+                      Open a cash register in POS or Expenses &amp; Cash. In
+                      Purchases → New purchase, select or add a supplier and
+                      save the purchase bill. Open the saved bill and select Add
+                      to inventory to make its products available. Track
+                      supplier dues in Udhar / Loans. Use POS to scan a barcode
+                      and press Enter. Configure a backup folder in Backup &
+                      Restore.
                     </>
                   )}
                 </p>
@@ -378,7 +472,7 @@ export default function App() {
           {pages[activePage]}
         </div>
         <footer className="app-footer">
-          <span>Saleem Super Store</span>
+          <span>{businessName}</span>
           <span>
             <LockKeyhole size={12} />
             Local database · PKR
@@ -386,6 +480,20 @@ export default function App() {
         </footer>
       </main>
       <Toast />
+    </div>
+  );
+}
+function StoreBrand({ name, logo }: { name: string; logo: string }) {
+  return (
+    <div className="brand brand-image">
+      {logo ? (
+        <img className="brand-logo" src={logo} alt={name} />
+      ) : (
+        <div className="brand-identity">
+          <Store size={36} aria-hidden="true" />
+          <strong>{name}</strong>
+        </div>
+      )}
     </div>
   );
 }

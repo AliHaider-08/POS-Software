@@ -56,8 +56,11 @@ test("product entry offers keyboard focus, live review and optional details with
     await barcode.fill("FRIENDLY-JUICE-500");
     await sections.getByRole("button", { name: /Prices & stock/ }).click();
     await expect(
-      modal.getByLabel("Reference purchase price (PKR)", { exact: true }),
+      modal.getByLabel("Stock source", { exact: true }),
     ).toBeFocused();
+    await modal
+      .getByLabel("Stock source", { exact: true })
+      .selectOption("opening");
     await modal
       .getByLabel("Reference purchase price (PKR)", { exact: true })
       .fill("75");

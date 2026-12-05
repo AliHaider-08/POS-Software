@@ -104,6 +104,9 @@ test("Other in every category opens a required custom name and saves the actual 
     await modal.getByLabel("Subtype / size", { exact: true }).fill("200 g");
     await modal.getByLabel("Barcode / internal code").fill("CUSTOM-SNACK");
     await modal.getByLabel("Selling price (PKR)", { exact: true }).fill("120");
+    await modal
+      .getByLabel("Stock source", { exact: true })
+      .selectOption("opening");
     await modal.getByLabel("Quantity", { exact: true }).fill("6");
     await modal
       .getByRole("navigation", { name: "Product form sections" })

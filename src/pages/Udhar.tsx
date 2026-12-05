@@ -41,10 +41,10 @@ export default function Udhar() {
           Customer khata
         </button>
         <button
-          className={tab === "loans" ? "active" : ""}
-          onClick={() => setTab("loans")}
+          className={tab === "suppliers" ? "active" : ""}
+          onClick={() => setTab("suppliers")}
         >
-          Money loans
+          Supplier udhar
         </button>
         <button
           className={tab === "other" ? "active" : ""}
@@ -55,7 +55,7 @@ export default function Udhar() {
       </div>
       {tab === "customers" ? (
         <CustomerKhata />
-      ) : tab === "loans" ? (
+      ) : tab === "suppliers" ? (
         <SupplierDues />
       ) : (
         <MoneyLoans />
@@ -92,7 +92,7 @@ function MoneyLoans() {
     <>
       <PageHeading
         title="Other money loans"
-        subtitle="Separate cash lending and borrowing. Supplier purchase dues are in Money loans."
+        subtitle="Separate cash lending and borrowing. Supplier purchase dues are in Supplier udhar."
         actions={
           <button className="btn primary" onClick={() => setAdd(true)}>
             <Plus size={17} />
@@ -244,7 +244,7 @@ function MoneyLoans() {
       </Section>
       <p className="muted">
         Company lending and repayments are recorded here. Use Customer khata for
-        customers who buy products from Saleem Super Store day by day.
+        customers who buy products from your store day by day.
       </p>
       {add && (
         <LoanForm

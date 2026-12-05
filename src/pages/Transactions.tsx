@@ -1,7 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Plus,
-  Trash2,
   Printer,
   Download,
   RotateCcw,
@@ -9,7 +8,6 @@ import {
   Boxes,
   CalendarClock,
   ShieldCheck,
-  Pencil,
   FileText,
   Package,
   ContactRound,
@@ -17,13 +15,11 @@ import {
 import {
   api,
   Badge,
-  day,
   Field,
   Form,
   Modal,
   money,
   PageHeading,
-  paisa,
   perform,
   qty,
   SearchBox,
@@ -34,347 +30,28 @@ import {
   useData,
 } from "../lib";
 import type { Row } from "../../shared/types";
-import { isWeighedChicken } from "../../shared/chicken";
-import { quantityStep, unitBasis } from "../../shared/selling";
-function StockReceiptForm({
-  catalog,
-  suppliers,
-  onClose,
-}: {
-  catalog: Row;
-  suppliers: Row[];
-  onClose: () => void;
-}) {
-  const [lines, setLines] = useState<Row[]>([]);
-  const [requestId] = useState(crypto.randomUUID());
-  const [paid, setPaid] = useState("0");
-  const [paymentTerms, setPaymentTerms] = useState("credit");
-  const total = lines.reduce(
-    (s, l) =>
-      s + (l.total_cost ?? Math.round((l.quantity * l.unit_cost) / 1000)),
-    0,
-  );
-  const paymentValue =
-    paymentTerms === "cash" ? (total / 100).toFixed(2) : paid;
-  const paidAmount = Math.round(Number(paymentValue || 0) * 100);
-  function update(index: number, patch: Row) {
-    setLines(
-      lines.map((l, i) => {
-        if (i !== index) return l;
-        const next = { ...l, ...patch };
-        if (next.total_cost !== undefined)
-          next.unit_cost =
-            next.quantity > 0
-              ? Math.round((next.total_cost * 1000) / next.quantity)
-              : 0;
-        return next;
-      }),
-    );
-  }
-  return (
-    <Modal
-      title="Receive stock"
-      subtitle="Stock and supplier balances update together when this invoice is saved."
-      onClose={onClose}
-      wide
-    >
-      <Form
-        submit="Receive stock"
-        submitDisabled={!lines.length || paidAmount > total}
-        onCancel={onClose}
-        onSubmit={async (f) => {
-          await perform(
-            "purchase.complete",
-            {
-              supplier_id: Number(f.get("supplier_id")),
-              date: f.get("date"),
-              paid: paisa(f.get("paid")),
-              payment_method: f.get("method"),
-              reference: f.get("reference"),
-              items: lines.map((l) => ({
-                product_id: l.product_id,
-                quantity: l.quantity,
-                unit_cost: l.unit_cost,
-                ...(l.total_cost !== undefined
-                  ? { total_cost: l.total_cost }
-                  : {}),
-                expiry_date: l.expiry_date || null,
-              })),
-              request_id: requestId,
-            },
-            "Purchase received and stock updated",
-          );
-          onClose();
-        }}
-      >
-        <div className="modal-body">
-          <div className="form-grid">
-            <Field label="Supplier" name="supplier_id" required>
-              <option value="">Select supplier</option>
-              {suppliers.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </Field>
-            <Field
-              label="Purchase date"
-              name="date"
-              type="date"
-              required
-              value={day()}
-            />
-            <Field label="Supplier invoice / reference" name="reference" />
-          </div>
-          <select
-            aria-label="Add product to purchase"
-            value=""
-            onChange={(e) => {
-              const p = catalog.products.find(
-                (p: Row) => p.id === Number(e.target.value),
-              );
-              if (p)
-                setLines([
-                  ...lines,
-                  {
-                    product_id: p.id,
-                    name: p.name,
-                    quantity: 1000,
-                    unit_cost: isWeighedChicken(p.category, p.unit)
-                      ? 0
-                      : p.purchase_price,
-                    expiry_date: "",
-                    expiry_tracking: p.expiry_tracking,
-                    unit: p.unit,
-                    chicken: isWeighedChicken(p.category, p.unit),
-                    ...(isWeighedChicken(p.category, p.unit)
-                      ? { total_cost: 0 }
-                      : {}),
-                  },
-                ]);
-            }}
-          >
-            <option value="">+ Select a product to receive</option>
-            {catalog.products
-              .filter((p: Row) => p.active)
-              .map((p: Row) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-          </select>
-          <div className="purchase-lines">
-            {lines.length ? (
-              <div className="table-scroll">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Product</th>
-                      <th>Quantity</th>
-                      <th>Purchase cost (PKR)</th>
-                      <th>Expiry date</th>
-                      <th>Total</th>
-                      <th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {lines.map((l, i) => (
-                      <tr key={i}>
-                        <td>
-                          <b>{l.name}</b>
-                          <small className="purchase-unit">
-                            {l.chicken
-                              ? "Daily chicken purchase · weight in kg"
-                              : `Quantity in ${l.unit}`}
-                          </small>
-                        </td>
-                        <td>
-                          <input
-                            aria-label={`Purchase quantity ${i + 1}`}
-                            type="number"
-                            min={quantityStep(l.unit)}
-                            step={quantityStep(l.unit)}
-                            value={l.quantity / 1000}
-                            required
-                            onChange={(e) =>
-                              update(i, {
-                                quantity: Math.round(
-                                  Number(e.target.value) * 1000,
-                                ),
-                              })
-                            }
-                          />
-                        </td>
-                        <td>
-                          {l.chicken ? (
-                            <>
-                              <label className="field">
-                                <span>Total purchase cost (PKR)</span>
-                                <input
-                                  aria-label={`Chicken purchase cost ${i + 1}`}
-                                  type="number"
-                                  min="0"
-                                  max="1000000000"
-                                  step="0.01"
-                                  required
-                                  value={(l.total_cost || 0) / 100}
-                                  onChange={(e) =>
-                                    update(i, {
-                                      total_cost: Math.round(
-                                        Number(e.target.value) * 100,
-                                      ),
-                                    })
-                                  }
-                                />
-                                <small>
-                                  {money(l.unit_cost)} per kg · selling price is
-                                  set separately in Products.
-                                </small>
-                              </label>
-                            </>
-                          ) : (
-                            <input
-                              aria-label={`Purchase cost ${i + 1}`}
-                              type="number"
-                              min="0"
-                              step="0.01"
-                              value={l.unit_cost / 100}
-                              required
-                              onChange={(e) =>
-                                update(i, {
-                                  unit_cost: Math.round(
-                                    Number(e.target.value) * 100,
-                                  ),
-                                })
-                              }
-                            />
-                          )}
-                          <small className="purchase-cost-basis">
-                            {l.chicken ? (
-                              "Total cost ÷ weight in kg = calculated purchase cost per kg."
-                            ) : (
-                              <>
-                                Cost per {unitBasis(l.unit)}; multiplied by the
-                                quantity.
-                              </>
-                            )}
-                          </small>
-                        </td>
-                        <td>
-                          <input
-                            aria-label={`Expiry date ${i + 1}`}
-                            type="date"
-                            required={!!l.expiry_tracking}
-                            value={l.expiry_date}
-                            onChange={(e) =>
-                              update(i, { expiry_date: e.target.value })
-                            }
-                          />
-                        </td>
-                        <td>
-                          {money(
-                            l.total_cost ??
-                              Math.round((l.quantity * l.unit_cost) / 1000),
-                          )}
-                        </td>
-                        <td>
-                          <button
-                            className="icon-btn"
-                            type="button"
-                            title="Remove purchase line"
-                            onClick={() =>
-                              setLines(lines.filter((_, n) => n !== i))
-                            }
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <p className="info-banner">
-                Choose products and enter quantities in their selling units.
-                Expiry dates are required for tracked products.
-              </p>
-            )}
-          </div>
-          <label className="field">
-            <span>How are you buying this stock?</span>
-            <select
-              aria-label="Purchase payment terms"
-              value={paymentTerms}
-              onChange={(event) => {
-                setPaymentTerms(event.target.value);
-                setPaid("0");
-              }}
-            >
-              <option value="cash">Pay in full now · cash purchase</option>
-              <option value="credit">Weekly credit / pay later</option>
-            </select>
-            <small>
-              {paymentTerms === "cash"
-                ? "The full invoice is paid now using the payment method below. This purchase adds stock with no new company udhar."
-                : "Receive stock now. Enter any advance payment below, or leave it at zero. The unpaid balance goes to Money loans; record each weekly payment there."}
-            </small>
-          </label>
-          <div className="form-grid">
-            <label className="field">
-              <span>Amount paid (PKR)</span>
-              <input
-                aria-label="Amount paid (PKR)"
-                name="paid"
-                type="number"
-                step="0.01"
-                min="0"
-                max={total / 100}
-                value={paymentValue}
-                readOnly={paymentTerms === "cash"}
-                onChange={(e) => setPaid(e.target.value)}
-              />
-              <small>
-                {paymentTerms === "cash"
-                  ? "Full invoice amount; updates automatically when quantities or costs change."
-                  : "Advance paid now. Leave zero when the company will collect payment weekly."}
-              </small>
-            </label>
-            <Field label="Payment method" name="method">
-              {catalog.settings.payment_methods.map((m: string) => (
-                <option key={m}>{m}</option>
-              ))}
-            </Field>
-          </div>
-          <div className="invoice-totals">
-            <div>
-              Purchase total <b>{money(total)}</b>
-            </div>
-            <div>
-              Paid now <b>{money(paidAmount)}</b>
-            </div>
-            <div>
-              Supplier payable <b>{money(Math.max(0, total - paidAmount))}</b>
-            </div>
-          </div>
-          <p className="muted">
-            Save one invoice per supplier company. Add all products received on
-            that invoice; each line creates its own stock batch. Unpaid amounts
-            appear automatically in Udhar / Loans → Money loans as company dues.
-          </p>
-        </div>
-      </Form>
-    </Modal>
-  );
-}
+import { unitBasis } from "../../shared/selling";
+import StockReceiptForm from "../components/StockReceiptForm";
 export function Sales() {
-  const { data: rows, error, loading } = useData<Row[]>("sales");
   const { data: catalog } = useData("catalog");
   const user = useApp((s) => s.user);
   const [search, setSearch] = useState("");
   const [from, setFrom] = useState("");
   const [method, setMethod] = useState("");
   const [cashier, setCashier] = useState("");
+  const [page, setPage] = useState(1);
+  useEffect(() => setPage(1), [search, from, method, cashier]);
+  const {
+    data: history,
+    error,
+    loading,
+  } = useData<Row>("sales.page", {
+    page,
+    search,
+    date: from,
+    payment_method: method,
+    cashier_id: cashier ? Number(cashier) : null,
+  });
   const [detail, setDetail] = useState<Row | null>(null);
   const [returns, setReturns] = useState<Row | null>(null);
   return (
@@ -424,26 +101,22 @@ export function Sales() {
             onChange={(e) => setCashier(e.target.value)}
           >
             <option value="">All cashiers</option>
-            {[...new Map((rows || []).map((r) => [r.user_id, r])).values()].map(
-              (c) => (
-                <option key={c.user_id} value={c.user_id}>
-                  {c.cashier} (@{c.cashier_username})
-                </option>
-              ),
-            )}
+            {(history?.cashiers || []).map((c: Row) => (
+              <option key={c.id} value={c.id}>
+                {c.name} (@{c.username})
+              </option>
+            ))}
           </select>
         </div>
         <State loading={loading} error={error}>
           <Table
-            rows={(rows || []).filter(
-              (r) =>
-                `${r.invoice} ${r.customer || "Walk-in"}`
-                  .toLowerCase()
-                  .includes(search.toLowerCase()) &&
-                (!from || r.created_at.startsWith(from)) &&
-                (!method || r.payment_method === method) &&
-                (!cashier || String(r.user_id) === cashier),
-            )}
+            rows={history?.rows || []}
+            pagination={{
+              page: history?.page || 1,
+              pageSize: history?.page_size || 50,
+              total: history?.total || 0,
+              onChange: setPage,
+            }}
             empty="No sales recorded"
             onRow={async (r) => setDetail(await api("sale.detail", r.id))}
             columns={[
@@ -747,58 +420,141 @@ function ReturnForm({
     </Modal>
   );
 }
+export function Purchases() {
+  const catalog = useData<Row>("catalog");
+  const suppliers = useData<Row[]>("suppliers");
+  const [creating, setCreating] = useState(false);
+  return (
+    <>
+      <PageHeading
+        title="Purchases"
+        subtitle="Buy from a supplier, save the purchase bill, then add its products to store inventory."
+        actions={
+          <button
+            className="btn primary"
+            disabled={!catalog.data || !suppliers.data}
+            onClick={() => setCreating(true)}
+          >
+            <Plus size={17} /> New purchase
+          </button>
+        }
+      />
+      <p className="info-banner">
+        Supplier → Purchase bill → Add to inventory. Saving a bill records the
+        supplier payment and dues; its stock becomes available only after you
+        add it to inventory.
+      </p>
+      <State
+        loading={
+          (!catalog.data && catalog.loading) ||
+          (!suppliers.data && suppliers.loading)
+        }
+        error={catalog.error || suppliers.error}
+      >
+        <PurchaseHistory />
+      </State>
+      {creating && catalog.data && suppliers.data && (
+        <StockReceiptForm
+          catalog={catalog.data}
+          suppliers={suppliers.data}
+          purchaseOnly
+          onClose={() => setCreating(false)}
+        />
+      )}
+    </>
+  );
+}
 function PurchaseHistory() {
-  const purchases = useData<Row[]>("purchases");
+  const catalog = useData<Row>("catalog");
   const [search, setSearch] = useState("");
+  const [status, setStatus] = useState("all");
+  const [page, setPage] = useState(1);
+  useEffect(() => setPage(1), [search, status]);
+  const purchases = useData<Row>("purchases.page", { page, search, status });
   const [selected, setSelected] = useState<number | null>(null);
   const detail = useData<Row>("purchase.detail", selected, selected !== null);
   return (
     <>
       <Section
         title="Supplier purchase invoices"
-        subtitle="Review which company supplied each product, its cost, and the payment recorded when stock was received."
+        subtitle="Review supplier bills and add saved purchases to inventory when the stock is ready."
       >
-        <div className="toolbar">
+        <div className="toolbar wrap">
           <SearchBox
             value={search}
             onChange={setSearch}
             placeholder="Search purchase invoice, supplier, or reference…"
           />
+          <select
+            aria-label="Purchase inventory status"
+            value={status}
+            onChange={(event) => setStatus(event.target.value)}
+          >
+            <option value="all">All purchases</option>
+            <option value="pending">Awaiting inventory</option>
+            <option value="received">Added to inventory</option>
+          </select>
         </div>
         <State loading={purchases.loading} error={purchases.error}>
           <Table
-            rows={(purchases.data || []).filter((p) =>
-              `${p.invoice} ${p.supplier} ${p.reference}`
-                .toLowerCase()
-                .includes(search.toLowerCase()),
-            )}
-            empty="Receive your first supplier purchase"
+            rows={purchases.data?.rows || []}
+            pagination={{
+              page: purchases.data?.page || 1,
+              pageSize: purchases.data?.page_size || 50,
+              total: purchases.data?.total || 0,
+              onChange: setPage,
+            }}
+            empty="No matching purchases. Use New purchase to record a supplier bill."
             columns={[
               {
                 key: "invoice",
                 label: "Purchase invoice",
                 render: (p) => (
-                  <button
-                    className="text-btn"
-                    onClick={() => setSelected(p.id)}
-                  >
-                    {p.invoice}
-                  </button>
+                  <>
+                    <button
+                      className="text-btn"
+                      onClick={() => setSelected(p.id)}
+                    >
+                      {p.invoice}
+                    </button>
+                    {p.reference && (
+                      <small
+                        className="purchase-unit"
+                        style={{ maxWidth: 180, overflowWrap: "anywhere" }}
+                      >
+                        {p.reference}
+                      </small>
+                    )}
+                  </>
                 ),
               },
               { key: "date", label: "Purchase date" },
               { key: "supplier", label: "Supplier company" },
-              { key: "reference", label: "Supplier reference" },
+              {
+                key: "inventory_status",
+                label: "Inventory",
+                render: (p) => (
+                  <Badge
+                    tone={p.inventory_status === "pending" ? "amber" : "green"}
+                  >
+                    {p.inventory_status === "pending"
+                      ? "Awaiting inventory"
+                      : "Added to inventory"}
+                  </Badge>
+                ),
+              },
               { key: "total", label: "Total", render: (p) => money(p.total) },
               {
                 key: "paid",
-                label: "Paid at purchase",
-                render: (p) => money(p.paid),
-              },
-              {
-                key: "unpaid",
-                label: "Unpaid at purchase",
-                render: (p) => money(p.total - p.paid),
+                label: "Payment at purchase",
+                render: (p) => (
+                  <>
+                    <span>Paid {money(p.paid)}</span>
+                    <small className="purchase-unit">
+                      Unpaid {money(p.total - p.paid)}
+                    </small>
+                  </>
+                ),
               },
             ]}
           />
@@ -824,6 +580,11 @@ function PurchaseHistory() {
                       Supplier reference: {detail.data.reference}
                     </p>
                   )}
+                  <p className="info-banner">
+                    {detail.data.inventory_status === "pending"
+                      ? "Awaiting inventory. This bill and its payment are saved. Its quantities have not been added to stock."
+                      : "Added to inventory. Stock for this purchase has already been received."}
+                  </p>
                   <Table
                     rows={detail.data.items}
                     columns={[
@@ -863,6 +624,74 @@ function PurchaseHistory() {
                   <p className="muted">
                     Later supplier payments are listed in Suppliers → Statement.
                   </p>
+                  {detail.data.inventory_status === "pending" && (
+                    <details>
+                      <summary>Resolve a product on this bill</summary>
+                      <p className="muted">
+                        If a product was already added separately, link its
+                        purchase line to the existing product. The original bill
+                        description, quantities, prices and supplier balance are
+                        preserved.
+                      </p>
+                      {detail.data.items.map((item: Row, index: number) => (
+                        <Form
+                          key={`${selected}:${index}:${item.resolved_product_id}`}
+                          submit={`Link product for line ${index + 1}`}
+                          onSubmit={async (form) => {
+                            await perform(
+                              "purchase.resolve",
+                              {
+                                purchase_id: selected,
+                                line_index: index,
+                                product_id: Number(form.get("product_id")),
+                              },
+                              "Purchase line linked to the existing product.",
+                            );
+                          }}
+                        >
+                          <Field
+                            label={`Existing product for line ${index + 1}: ${item.product}`}
+                            name="product_id"
+                            required
+                            value={item.resolved_product_id || ""}
+                          >
+                            <option value="" disabled>
+                              Choose a product ({item.unit})
+                            </option>
+                            {catalog.data?.products
+                              .filter(
+                                (p: Row) =>
+                                  p.active && p.unit_id === item.unit_id,
+                              )
+                              .map((p: Row) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.name}
+                                  {p.barcode ? ` — ${p.barcode}` : ""}
+                                </option>
+                              ))}
+                          </Field>
+                        </Form>
+                      ))}
+                    </details>
+                  )}
+                  {detail.data.inventory_status === "pending" && (
+                    <Form
+                      submit="Add to inventory"
+                      onSubmit={async () => {
+                        await perform(
+                          "purchase.stock",
+                          selected,
+                          "Purchased products added to inventory. Supplier payment and dues are unchanged.",
+                        );
+                      }}
+                    >
+                      <p className="muted">
+                        Add all quantities on this saved bill to inventory. New
+                        products will appear in Products and become available in
+                        POS.
+                      </p>
+                    </Form>
+                  )}
                   <div className="form-footer">
                     <button
                       className="btn"
@@ -892,8 +721,6 @@ export function Inventory() {
   const supplierState = useData<Row[]>("suppliers");
   const catalog = catalogState.data;
   const suppliers = supplierState.data;
-  const activeProducts = (catalog?.products || []).filter((p: Row) => p.active);
-  const canReceive = activeProducts.length > 0 && !!suppliers?.length;
   const navigate = useApp((s) => s.navigate);
   const [receive, setReceive] = useState(false);
   const { data, error, loading } = useData("inventory");
@@ -932,7 +759,7 @@ export function Inventory() {
           <>
             <button className="btn" onClick={() => navigate("Products")}>
               <Package size={16} />
-              Add products
+              View products
             </button>
             <button className="btn" onClick={() => navigate("Suppliers")}>
               <ContactRound size={16} />
@@ -940,9 +767,14 @@ export function Inventory() {
             </button>
             <button
               className="btn primary"
-              disabled={
-                !canReceive || catalogState.loading || supplierState.loading
-              }
+              onClick={() => navigate("Purchases")}
+            >
+              <FileText size={16} />
+              View purchases
+            </button>
+            <button
+              className="btn"
+              disabled={catalogState.loading || supplierState.loading}
               onClick={() => setReceive(true)}
             >
               <Plus size={17} />
@@ -1019,16 +851,18 @@ export function Inventory() {
       {tab === "purchases" ? (
         <PurchaseHistory />
       ) : (
-        <Section
-          title={
-            tab === "batches" ? "Batch inventory" : "Stock movement history"
-          }
-          subtitle={
-            tab === "batches"
-              ? "Quantities and totals update from saved stock records. Profit is the expected gross profit on remaining stock (sale total minus purchase total), before discounts and expenses. The smaller amount shows profit per selling unit."
-              : "Every received, sold, returned, or adjusted quantity is recorded."
-          }
-        >
+        <section className="card">
+          {tab === "movements" && (
+            <div className="card-heading">
+              <div>
+                <h3>Stock movement history</h3>
+                <p>
+                  Every received, sold, returned, or adjusted quantity is
+                  recorded.
+                </p>
+              </div>
+            </div>
+          )}
           <div className="toolbar wrap">
             <SearchBox
               value={search}
@@ -1251,7 +1085,7 @@ export function Inventory() {
               />
             )}
           </State>
-        </Section>
+        </section>
       )}
       {receive && catalog && suppliers && (
         <StockReceiptForm
