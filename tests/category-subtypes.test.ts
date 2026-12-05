@@ -38,7 +38,7 @@ describe("category subtype suggestions", () => {
         .all() as { id: number }[];
       const products = db.prepare("SELECT * FROM products ORDER BY id").all();
       const settings = db.prepare("SELECT * FROM settings ORDER BY key").all();
-      db.prepare("DELETE FROM schema_migrations WHERE version=12").run();
+      db.prepare("DELETE FROM schema_migrations WHERE version>=12").run();
       db.close();
       expect(() => validateBackup(filename)).not.toThrow();
 

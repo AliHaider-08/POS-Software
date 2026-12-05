@@ -9,10 +9,10 @@ import {
   renameSync,
   realpathSync,
   statSync,
+  unlinkSync,
 } from "node:fs";
-import { basename, dirname, join, parse, resolve } from "node:path";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { basename, dirname, join, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
 import {
   DATABASE_VERSION,
   openDatabase,
@@ -20,7 +20,6 @@ import {
 } from "./database";
 import type { StoreService } from "./service";
 import type { Row } from "../shared/types";
-export const execFileAsync = promisify(execFile);
 export const stamp = () => new Date().toISOString().replace(/[:.]/g, "-");
 export function validateBackup(filename: string) {
   if (statSync(filename).size > 4 * 1024 * 1024 * 1024)
@@ -96,6 +95,11 @@ export function validateBackup(filename: string) {
               migration.version < 10 &&
               name === "categories" &&
               column.name === "subtype_suggestions"
+            ) &&
+            !(
+              migration.version < 13 &&
+              name === "categories" &&
+              column.name === "brand_suggestions"
             ) &&
             !(
               migration.version < 9 &&
@@ -263,52 +267,48 @@ export function validateBackup(filename: string) {
     db.close();
   }
 }
-export async function physicalDrive(directory: string): Promise<string> {
-  const target = realpathSync(directory);
-  const root = parse(target).root;
-  if (!/^[A-Za-z]:\\$/.test(root))
+function requireBackupDirectory(directory: string) {
+  if (!existsSync(directory) || !statSync(directory).isDirectory())
     throw new Error(
-      "Choose an attached USB or external drive with a Windows drive letter.",
-    );
-  const letter = root[0];
-  const { stdout } = await execFileAsync(
-    "powershell.exe",
-    [
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      `$ErrorActionPreference='Stop'; Get-Partition -DriveLetter '${letter}' | Get-Disk | Select-Object -ExpandProperty UniqueId`,
-    ],
-    { windowsHide: true },
-  );
-  if (!stdout.trim())
-    throw new Error("Could not verify physical backup drive.");
-  return stdout.trim();
-}
-export async function verifyExternal(source: string, target: string) {
-  mkdirSync(target, { recursive: true });
-  const [a, b] = await Promise.all([
-    physicalDrive(dirname(source)),
-    physicalDrive(target),
-  ]);
-  if (a === b)
-    throw new Error(
-      "Choose a different physical drive, such as a USB or external disk. A second partition on the database drive is not sufficient.",
+      "Backup folder is unavailable. Reconnect its drive or choose another backup folder.",
     );
 }
 export async function createBackup(
   s: StoreService,
   source: string,
   directory: string,
-  verify = true,
 ) {
-  if (verify) await verifyExternal(source, directory);
-  mkdirSync(directory, { recursive: true });
-  const destination = join(directory, `saleem-backup-${stamp()}.db`);
+  requireBackupDirectory(directory);
+  if (
+    realpathSync(directory).toLowerCase() ===
+    realpathSync(dirname(source)).toLowerCase()
+  )
+    throw new Error(
+      "Choose a backup folder separate from the live database folder.",
+    );
+  const destination = join(
+    directory,
+    `saleem-backup-${stamp()}-${randomUUID()}.db`,
+  );
   const pending = destination + ".partial";
-  await s.db.backup(pending);
-  validateBackup(pending);
-  renameSync(pending, destination);
+  try {
+    await s.db.backup(pending);
+    // Keep each snapshot self-contained when it is later opened read-only.
+    const snapshot = new Database(pending);
+    try {
+      snapshot.pragma("journal_mode = DELETE");
+    } finally {
+      snapshot.close();
+    }
+    validateBackup(pending);
+    renameSync(pending, destination);
+  } finally {
+    for (const temporary of [pending, pending + "-wal", pending + "-shm"]) {
+      try {
+        if (existsSync(temporary)) unlinkSync(temporary);
+      } catch {}
+    }
+  }
   s.run(
     "UPDATE settings SET value=? WHERE key=?",
     JSON.stringify(new Date().toISOString()),
@@ -316,6 +316,41 @@ export async function createBackup(
   );
   s.audit("backup_created", { file: basename(destination) });
   return destination;
+}
+export async function configureBackup(
+  s: StoreService,
+  source: string,
+  directory: string,
+) {
+  mkdirSync(directory, { recursive: true });
+  const destination = await createBackup(s, source, directory);
+  s.run(
+    "UPDATE settings SET value=? WHERE key=?",
+    JSON.stringify(directory),
+    "backup_directory",
+  );
+  s.audit("backup_location_changed", {});
+  return destination;
+}
+export async function runAutomaticBackup(
+  s: StoreService,
+  source: string,
+  now = new Date(),
+) {
+  if (!s.status().initialized) return null;
+  const settings = s.settings();
+  if (!settings.backup_directory)
+    throw new Error("Choose a backup folder to enable automatic backups.");
+  requireBackupDirectory(settings.backup_directory);
+  const last = new Date(settings.last_backup);
+  if (
+    !Number.isFinite(last.getTime()) ||
+    last > now ||
+    last.toDateString() !== now.toDateString() ||
+    now.getTime() - last.getTime() >= 60 * 60 * 1000
+  )
+    return createBackup(s, source, settings.backup_directory);
+  return null;
 }
 export async function restoreBackup(
   s: StoreService,

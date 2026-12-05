@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Plus,
   Wallet,
@@ -640,6 +640,11 @@ export function Backups() {
   const { data, error, loading } = useData("backup.status");
   const [busy, setBusy] = useState(false);
   const [restore, setRestore] = useState(false);
+  const protectedBackup = !!data?.directory && !!data?.last && !data?.error;
+  useEffect(() => {
+    const timer = setInterval(() => useApp.getState().refresh(), 60 * 1000);
+    return () => clearInterval(timer);
+  }, []);
   async function operation(action: string, message: string) {
     setBusy(true);
     try {
@@ -674,9 +679,11 @@ export function Backups() {
       <State loading={loading} error={error}>
         {data && (
           <>
-            <div className={`backup-banner ${data.error ? "warning" : ""}`}>
+            <div
+              className={`backup-banner ${protectedBackup ? "" : "warning"}`}
+            >
               <span className="backup-shield">
-                {data.error ? (
+                {!protectedBackup ? (
                   <AlertTriangle size={29} />
                 ) : (
                   <ShieldCheck size={29} />
@@ -684,29 +691,33 @@ export function Backups() {
               </span>
               <div>
                 <h3>
-                  {data.directory && !data.error
-                    ? "Your backup drive is configured"
-                    : "Set up an external backup drive"}
+                  {protectedBackup
+                    ? "Automatic backups are enabled"
+                    : data.directory
+                      ? "Your backup folder needs attention"
+                      : "Choose a folder for automatic backups"}
                 </h3>
                 <p>
                   {data.error ||
-                    "Automatic daily backups run while this application is open and the backup drive is connected."}
+                    (protectedBackup
+                      ? "A verified backup is saved every hour and when a new day starts, while the app is open and the folder is available."
+                      : "Choose a local folder, such as E:\\POS backup. The first verified backup is created immediately.")}
                 </p>
               </div>
-              <Badge tone={data.error ? "amber" : "green"}>
-                {data.error ? "Action needed" : "Protected"}
+              <Badge tone={protectedBackup ? "green" : "amber"}>
+                {protectedBackup ? "Protected" : "Action needed"}
               </Badge>
             </div>
             <div className="two-columns">
               <Section
                 title="Backup settings"
-                subtitle="Use a USB or external storage drive."
+                subtitle="Save automatic copies in a local folder or on a USB drive."
               >
                 <div className="settings-block">
                   <label>Backup location</label>
                   <div className="path-box">
                     <HardDrive size={18} />
-                    <span>{data.directory || "No backup drive selected"}</span>
+                    <span>{data.directory || "No backup folder selected"}</span>
                   </div>
                   <button
                     className="btn"
@@ -719,12 +730,12 @@ export function Backups() {
                     }
                   >
                     <FolderOpen size={17} />
-                    Choose external folder
+                    Choose backup folder
                   </button>
                   <dl>
                     <div>
                       <dt>Schedule</dt>
-                      <dd>Daily, while the app is open</dd>
+                      <dd>Every hour & each new day, while the app is open</dd>
                     </div>
                     <div>
                       <dt>Last successful backup</dt>
@@ -740,8 +751,9 @@ export function Backups() {
                     </div>
                   </dl>
                   <p className="muted">
-                    The backup folder must be on a different physical drive from
-                    the database. Reconnect this drive each day.
+                    Choose a folder such as E:\POS backup. Each dated backup
+                    includes all saved records up to that time. Keep the folder
+                    available while the app is open.
                   </p>
                 </div>
               </Section>
@@ -762,6 +774,11 @@ export function Backups() {
                     <LockKeyhole size={17} />
                     <span>{data.database}</span>
                   </div>
+                  <p className="muted">
+                    Daily operations are saved automatically in this database.
+                    The integrity check confirms its health. Backup copies are
+                    saved separately in your chosen folder.
+                  </p>
                   <div className="button-stack">
                     <button
                       className="btn"
@@ -797,11 +814,11 @@ export function Backups() {
             </div>
             <Section
               title="Backup versions"
-              subtitle="Verified SQLite snapshots on the configured external drive."
+              subtitle="Dated, verified copies of your records in the chosen backup folder."
             >
               <Table
                 rows={data.versions}
-                empty="No external backups yet"
+                empty="Choose a backup folder to create your first backup"
                 columns={[
                   {
                     key: "name",

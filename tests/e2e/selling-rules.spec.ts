@@ -165,7 +165,14 @@ test("all categories suggest realistic selling units and carry their rates throu
           .getByRole("radio", { name: /Loose \/ by weight or volume/ })
           .click();
       }
-      await variant.fill(item.variant);
+      if (item.category === "Chicken") {
+        await expect(variant).toHaveCount(0);
+        await expect(
+          modal.getByRole("group", { name: "Suggested subtypes", exact: true }),
+        ).toHaveCount(0);
+      } else {
+        await variant.fill(item.variant);
+      }
       await expect(unit.locator("option:checked")).toHaveText(item.unit);
       await expect(
         modal.getByLabel("Quantity", { exact: true }),
@@ -180,14 +187,34 @@ test("all categories suggest realistic selling units and carry their rates throu
             .getByRole("button", { name: "1 kg", exact: true }),
         ).toHaveCount(0);
       }
-      await modal.getByLabel("Barcode / internal code").fill(`UNIT-${index}`);
-      await modal
-        .getByLabel("Reference purchase price (PKR)", { exact: true })
-        .fill("10");
+      if (item.category === "Chicken")
+        await expect(modal.getByLabel("Barcode / internal code")).toHaveCount(
+          0,
+        );
+      else
+        await modal.getByLabel("Barcode / internal code").fill(`UNIT-${index}`);
+      if (item.category === "Chicken")
+        await modal
+          .getByLabel("Chicken total purchase cost (PKR)", { exact: true })
+          .fill(String(10 * Number(item.quantity)));
+      else
+        await modal
+          .getByLabel("Reference purchase price (PKR)", { exact: true })
+          .fill("10");
       await modal
         .getByLabel("Selling price (PKR)", { exact: true })
         .fill(item.price);
       await modal.getByLabel("Quantity", { exact: true }).fill(item.quantity);
+      if (item.category === "Chicken") {
+        const calculated = modal.getByLabel(
+          "Calculated purchase cost per kg (PKR)",
+          { exact: true },
+        );
+        await expect(calculated).toContainText("10.00");
+        await expect(
+          modal.locator('input[name="purchase_price"]'),
+        ).toHaveAttribute("type", "hidden");
+      }
       if (item.name === "Milk") {
         await modal
           .getByRole("navigation", { name: "Product form sections" })
@@ -206,7 +233,11 @@ test("all categories suggest realistic selling units and carry their rates throu
     let products = (await call("catalog")).products;
     for (const [index, item] of items.entries())
       expect(
-        products.find((p: any) => p.barcode === `UNIT-${index}`),
+        products.find((p: any) =>
+          item.category === "Chicken"
+            ? p.name === item.name
+            : p.barcode === `UNIT-${index}`,
+        ),
       ).toMatchObject({
         unit: item.unit,
         selling_price: Number(item.price) * 100,

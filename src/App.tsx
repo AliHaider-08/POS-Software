@@ -365,7 +365,7 @@ export default function App() {
                       products and suppliers, then receive stock in Inventory &
                       Expiry. Track money lent and borrowed in Udhar / Loans.
                       Use POS to scan a barcode and press Enter. Configure an
-                      external backup drive in Backup & Restore.
+                      backup folder in Backup & Restore.
                     </>
                   )}
                 </p>

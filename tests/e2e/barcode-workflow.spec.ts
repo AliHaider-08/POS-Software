@@ -139,7 +139,7 @@ for (const suffix of ["enter", "tab"] as const) {
       await modal.getByLabel("Subtype / size", { exact: true }).fill("500 mL");
       await modal
         .getByLabel("Category", { exact: true })
-        .selectOption(String(catalog.categories[1].id));
+        .selectOption({ label: "Drinks" });
       await modal
         .getByLabel("Selling unit", { exact: true })
         .selectOption({ label: "Piece" });

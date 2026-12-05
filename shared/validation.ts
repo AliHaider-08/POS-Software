@@ -69,6 +69,7 @@ export const product = z.object({
   opening_stock: z
     .object({
       quantity,
+      total_cost: money.optional(),
       expiry_date: date.nullable(),
       request_id: z.string().uuid(),
     })

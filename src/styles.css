@@ -1204,6 +1204,42 @@ code {
   width: 100%;
   overflow: auto;
 }
+.inventory-batches th,
+.inventory-batches td {
+  padding: 12px 10px;
+}
+.inventory-product {
+  min-width: 110px;
+  max-width: 150px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.inventory-product small {
+  display: block;
+  margin-top: 4px;
+}
+.inventory-batch-number {
+  display: block;
+  min-width: 100px;
+  max-width: 145px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.inventory-remaining b {
+  color: #762439;
+  font-size: 15px;
+}
+.inventory-profit small {
+  display: block;
+  margin-top: 4px;
+}
+.inventory-batches td:nth-child(3),
+.inventory-batches td:nth-child(5) {
+  min-width: 75px;
+  max-width: 110px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 table {
   width: 100%;
   border-collapse: collapse;

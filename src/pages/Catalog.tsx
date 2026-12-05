@@ -35,6 +35,7 @@ import type { Row } from "../../shared/types";
 import { displayDate } from "../../shared/display";
 import ProductFormFields from "../components/ProductFormFields";
 import { categorySubtypeDefaults } from "../../shared/subtypes";
+import { categoryBrandDefaults } from "../../shared/brands";
 import { isChickenCategory } from "../../shared/chicken";
 export function Products() {
   const { data, error, loading } = useData("catalog");
@@ -45,12 +46,23 @@ export function Products() {
   const [label, setLabel] = useState<Row | null>(null);
   const [inactive, setInactive] = useState(false);
   const preferences = useApp((state) => state.preferences);
+  const chickenProduct = isChickenCategory(
+    data?.categories.find((c: Row) => c.id === Number(edit?.category_id))
+      ?.name || "",
+  );
   const barcode = String(edit?.barcode || "").trim();
-  const duplicateBarcode = barcode
-    ? data?.products.find(
-        (p: Row) => p.id !== edit?.id && p.barcode === barcode,
-      )
-    : undefined;
+  const legacyChickenUnit =
+    !!edit?.id &&
+    isChickenCategory(
+      data?.categories.find((c: Row) => c.id === edit.category_id)?.name || "",
+    ) &&
+    data?.units.find((u: Row) => u.id === edit.unit_id)?.name !== "Kilogram";
+  const duplicateBarcode =
+    !chickenProduct && barcode
+      ? data?.products.find(
+          (p: Row) => p.id !== edit?.id && p.barcode === barcode,
+        )
+      : undefined;
   const families: Row[] = Array.from(
     new Map<number, Row>(
       (data?.products || [])
@@ -293,24 +305,26 @@ export function Products() {
                 label: "Actions",
                 render: (p) => (
                   <div className="row-actions">
-                    <button
-                      className="icon-btn"
-                      title={`Add subtype to ${p.family_name || p.name}`}
-                      onClick={() =>
-                        setEdit({
-                          name: p.family_name || p.name,
-                          family_name: p.family_name || p.name,
-                          category_id: p.category_id,
-                          brand: p.brand,
-                          unit_id: p.unit_id,
-                          expiry_tracking: !!p.expiry_tracking,
-                          adding_variant: true,
-                          opening_request_id: crypto.randomUUID(),
-                        })
-                      }
-                    >
-                      <Plus size={17} />
-                    </button>
+                    {!isChickenCategory(p.category) && (
+                      <button
+                        className="icon-btn"
+                        title={`Add subtype to ${p.family_name || p.name}`}
+                        onClick={() =>
+                          setEdit({
+                            name: p.family_name || p.name,
+                            family_name: p.family_name || p.name,
+                            category_id: p.category_id,
+                            brand: p.brand,
+                            unit_id: p.unit_id,
+                            expiry_tracking: !!p.expiry_tracking,
+                            adding_variant: true,
+                            opening_request_id: crypto.randomUUID(),
+                          })
+                        }
+                      >
+                        <Plus size={17} />
+                      </button>
+                    )}
                     <button
                       className="icon-btn"
                       title="Print barcode labels"
@@ -337,31 +351,42 @@ export function Products() {
           title={
             edit.id
               ? "Edit product"
-              : edit.adding_variant
+              : edit.adding_variant && !chickenProduct
                 ? "Add subtype"
                 : "Add product"
           }
           subtitle={
             edit.id
               ? "Manage product details. Receive additional stock in Inventory & Expiry."
-              : "Choose a category, product and size. Then add its barcode, prices and opening stock."
+              : chickenProduct
+                ? "Choose a chicken product and enter its prices and stock in kilograms."
+                : "Choose a category, product and size. Then add its barcode, prices and opening stock."
           }
           onClose={() => setEdit(null)}
           wide
         >
           <Form
             onCancel={() => setEdit(null)}
-            submitDisabled={!!duplicateBarcode}
+            submitDisabled={!!duplicateBarcode || legacyChickenUnit}
             submit={
               edit.id
                 ? "Save product"
-                : edit.adding_variant
+                : edit.adding_variant && !chickenProduct
                   ? "Add subtype"
                   : "Add product"
             }
             onSubmit={async (f) => {
               const quantity = edit.id ? 0 : scaled(f.get("quantity"));
               const expiryDate = String(f.get("expiry_date") || "");
+              if (
+                !edit.id &&
+                f.has("opening_total_cost") &&
+                paisa(f.get("opening_total_cost")) > 0 &&
+                quantity <= 0
+              )
+                throw new Error(
+                  "Enter a chicken weight greater than zero for the total purchase cost.",
+                );
               if (!edit.id && expiryDate && quantity <= 0)
                 throw new Error(
                   "Enter a quantity greater than zero to save an expiry date.",
@@ -371,23 +396,34 @@ export function Products() {
                 {
                   id: edit.id,
                   name: f.get("name"),
-                  variant: String(f.get("variant") || ""),
-                  barcode: f.get("barcode"),
+                  ...(chickenProduct
+                    ? edit.id
+                      ? {}
+                      : { variant: "" }
+                    : { variant: String(f.get("variant") || "") }),
+                  ...(!chickenProduct ? { barcode: f.get("barcode") } : {}),
                   category_id: Number(f.get("category_id")),
                   brand: f.get("brand"),
                   unit_id: Number(f.get("unit_id")),
                   purchase_price: paisa(f.get("purchase_price")),
                   selling_price: paisa(f.get("selling_price")),
                   min_stock: scaled(f.get("min_stock")),
-                  expiry_tracking: f.has("expiry_tracking"),
+                  expiry_tracking: chickenProduct
+                    ? !!edit.id && !!edit.expiry_tracking
+                    : f.has("expiry_tracking"),
                   description: f.get("description"),
                   active: f.has("active"),
                   opening_stock:
                     !edit.id && quantity > 0
                       ? {
                           quantity,
-                          expiry_date: expiryDate || null,
+                          expiry_date: chickenProduct
+                            ? null
+                            : expiryDate || null,
                           request_id: edit.opening_request_id,
+                          ...(f.has("opening_total_cost")
+                            ? { total_cost: paisa(f.get("opening_total_cost")) }
+                            : {}),
                         }
                       : undefined,
                 },
@@ -560,6 +596,15 @@ export function Categories() {
                   id: edit.id,
                   name: f.get("name"),
                   active: f.has("active"),
+                  brand_suggestions:
+                    edit.brand_suggestion_text !== undefined ||
+                    edit.brand_suggestions != null ||
+                    !edit.id
+                      ? String(f.get("brand_suggestions") || "")
+                          .split(/[\n,]/)
+                          .map((value) => value.trim())
+                          .filter(Boolean)
+                      : undefined,
                   subtype_suggestions: String(
                     f.get("subtype_suggestions") || "",
                   )
@@ -588,6 +633,49 @@ export function Categories() {
                   }
                 />
               </label>
+              <label className="field">
+                <span>Suggested companies / brands</span>
+                <textarea
+                  aria-label="Suggested companies / brands"
+                  name="brand_suggestions"
+                  rows={6}
+                  placeholder="One per line, e.g. Pepsi, Coca-Cola, Fanta"
+                  value={
+                    edit.brand_suggestion_text ??
+                    (
+                      edit.brand_suggestions ??
+                      categoryBrandDefaults(edit.name || "") ??
+                      []
+                    ).join("\n")
+                  }
+                  onChange={(event) =>
+                    setEdit({
+                      ...edit,
+                      brand_suggestion_text: event.target.value,
+                    })
+                  }
+                />
+                <small>
+                  Add, edit or remove names, one per line or separated by commas
+                  (up to 40). These suggestions appear in the product's company
+                  / brand field. Removing a suggestion keeps existing products
+                  and stock unchanged.
+                </small>
+              </label>
+              <button
+                type="button"
+                className="text-btn"
+                onClick={() =>
+                  setEdit({
+                    ...edit,
+                    brand_suggestion_text: (
+                      categoryBrandDefaults(edit.name || "") ?? []
+                    ).join("\n"),
+                  })
+                }
+              >
+                Use common companies / brands
+              </button>
               <label className="field">
                 <span>Suggested subtypes / sizes</span>
                 <textarea

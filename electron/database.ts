@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { migrateSecurity } from "./security-migration";
 import { categorySubtypeDefaults } from "../shared/subtypes";
-export const DATABASE_VERSION = 12;
+import { categoryBrandDefaults } from "../shared/brands";
+export const DATABASE_VERSION = 13;
 export const PRODUCT_FAMILY_TRIGGERS = [
   "guard_product_family_insert",
   "guard_product_family_update",
@@ -368,6 +369,27 @@ export function openDatabase(filename: string): DB {
           JSON.stringify(categorySubtypeDefaults("Stationery")),
         );
         db.prepare("INSERT INTO schema_migrations(version) VALUES(12)").run();
+      })();
+    if ((current.version || 0) < 13)
+      db.transaction(() => {
+        const columns = db.pragma("table_info(categories)") as {
+          name: string;
+        }[];
+        if (!columns.some((column) => column.name === "brand_suggestions")) {
+          // NULL keeps the learned company list used by existing categories.
+          // An explicit array, including [], is the category's managed list.
+          db.exec("ALTER TABLE categories ADD COLUMN brand_suggestions TEXT");
+          for (const category of db
+            .prepare("SELECT id,name FROM categories")
+            .all() as { id: number; name: string }[]) {
+            const suggestions = categoryBrandDefaults(category.name);
+            if (suggestions !== null)
+              db.prepare(
+                "UPDATE categories SET brand_suggestions=? WHERE id=?",
+              ).run(JSON.stringify(suggestions), category.id);
+          }
+        }
+        db.prepare("INSERT INTO schema_migrations(version) VALUES(13)").run();
       })();
     if (db.pragma("quick_check(1)", { simple: true }) !== "ok")
       throw new Error(

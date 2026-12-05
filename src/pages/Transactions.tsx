@@ -13,7 +13,6 @@ import {
   FileText,
   Package,
   ContactRound,
-  ShoppingCart,
 } from "lucide-react";
 import {
   api,
@@ -63,8 +62,11 @@ function StockReceiptForm({
       lines.map((l, i) => {
         if (i !== index) return l;
         const next = { ...l, ...patch };
-        if (next.total_cost !== undefined && next.quantity > 0)
-          next.unit_cost = Math.round((next.total_cost * 1000) / next.quantity);
+        if (next.total_cost !== undefined)
+          next.unit_cost =
+            next.quantity > 0
+              ? Math.round((next.total_cost * 1000) / next.quantity)
+              : 0;
         return next;
       }),
     );
@@ -138,13 +140,15 @@ function StockReceiptForm({
                     product_id: p.id,
                     name: p.name,
                     quantity: 1000,
-                    unit_cost: p.purchase_price,
+                    unit_cost: isWeighedChicken(p.category, p.unit)
+                      ? 0
+                      : p.purchase_price,
                     expiry_date: "",
                     expiry_tracking: p.expiry_tracking,
                     unit: p.unit,
                     chicken: isWeighedChicken(p.category, p.unit),
                     ...(isWeighedChicken(p.category, p.unit)
-                      ? { total_cost: p.purchase_price }
+                      ? { total_cost: 0 }
                       : {}),
                   },
                 ]);
@@ -205,37 +209,7 @@ function StockReceiptForm({
                           {l.chicken ? (
                             <>
                               <label className="field">
-                                <span>Enter purchase cost as</span>
-                                <select
-                                  aria-label={`Chicken purchase pricing ${i + 1}`}
-                                  value={
-                                    l.total_cost !== undefined
-                                      ? "total"
-                                      : "rate"
-                                  }
-                                  onChange={(e) =>
-                                    update(i, {
-                                      total_cost:
-                                        e.target.value === "total"
-                                          ? Math.round(
-                                              (l.quantity * l.unit_cost) / 1000,
-                                            )
-                                          : undefined,
-                                    })
-                                  }
-                                >
-                                  <option value="total">
-                                    Total cost for this weight
-                                  </option>
-                                  <option value="rate">Cost per kg</option>
-                                </select>
-                              </label>
-                              <label className="field">
-                                <span>
-                                  {l.total_cost !== undefined
-                                    ? "Total purchase cost (PKR)"
-                                    : "Purchase cost per kg (PKR)"}
-                                </span>
+                                <span>Total purchase cost (PKR)</span>
                                 <input
                                   aria-label={`Chicken purchase cost ${i + 1}`}
                                   type="number"
@@ -243,22 +217,13 @@ function StockReceiptForm({
                                   max="1000000000"
                                   step="0.01"
                                   required
-                                  value={(l.total_cost ?? l.unit_cost) / 100}
+                                  value={(l.total_cost || 0) / 100}
                                   onChange={(e) =>
-                                    update(
-                                      i,
-                                      l.total_cost !== undefined
-                                        ? {
-                                            total_cost: Math.round(
-                                              Number(e.target.value) * 100,
-                                            ),
-                                          }
-                                        : {
-                                            unit_cost: Math.round(
-                                              Number(e.target.value) * 100,
-                                            ),
-                                          },
-                                    )
+                                    update(i, {
+                                      total_cost: Math.round(
+                                        Number(e.target.value) * 100,
+                                      ),
+                                    })
                                   }
                                 />
                                 <small>
@@ -285,8 +250,14 @@ function StockReceiptForm({
                             />
                           )}
                           <small className="purchase-cost-basis">
-                            Cost per {unitBasis(l.unit)}; multiplied by the
-                            quantity.
+                            {l.chicken ? (
+                              "Total cost ÷ weight in kg = calculated purchase cost per kg."
+                            ) : (
+                              <>
+                                Cost per {unitBasis(l.unit)}; multiplied by the
+                                quantity.
+                              </>
+                            )}
                           </small>
                         </td>
                         <td>
@@ -922,14 +893,12 @@ export function Inventory() {
   const catalog = catalogState.data;
   const suppliers = supplierState.data;
   const activeProducts = (catalog?.products || []).filter((p: Row) => p.active);
-  const stockedProducts = activeProducts.filter(
-    (p: Row) => p.sellable_stock > 0,
-  );
   const canReceive = activeProducts.length > 0 && !!suppliers?.length;
   const navigate = useApp((s) => s.navigate);
   const [receive, setReceive] = useState(false);
   const { data, error, loading } = useData("inventory");
   const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("all");
   const [filter, setFilter] = useState("all");
   const [tab, setTab] = useState("batches");
   const [adjust, setAdjust] = useState<Row | null>(null);
@@ -937,9 +906,10 @@ export function Inventory() {
   const batches = data?.batches || [];
   const filtered = batches.filter(
     (b: Row) =>
-      `${b.product} ${b.barcode} ${b.batch_number}`
+      `${b.product} ${b.barcode} ${b.batch_number} ${b.category} ${b.supplier || ""}`
         .toLowerCase()
         .includes(search.toLowerCase()) &&
+      (category === "all" || String(b.category_id) === category) &&
       (filter === "all" ||
         (filter === "expired" &&
           b.remaining > 0 &&
@@ -981,74 +951,6 @@ export function Inventory() {
           </>
         }
       />
-      <State
-        loading={catalogState.loading || supplierState.loading}
-        error={catalogState.error || supplierState.error}
-      >
-        <section
-          className="card stock-workflow"
-          aria-label="Product to sale workflow"
-        >
-          <div className="stock-workflow-heading">
-            <div>
-              <h2>Add products and quantities. Then sell.</h2>
-              <p>
-                Register each product once with its barcode and opening
-                quantity, or receive new stock from a supplier. Scan the saved
-                barcode in POS to add that product to the bill.
-              </p>
-            </div>
-            <button
-              className="btn"
-              disabled={!stockedProducts.length}
-              onClick={() => navigate("POS / New Sale")}
-            >
-              <ShoppingCart size={16} />
-              Sell available stock
-            </button>
-          </div>
-          <ol>
-            {[
-              {
-                title: "Add products",
-                detail: `${activeProducts.length} registered · add individually or import CSV`,
-                done: activeProducts.length > 0,
-              },
-              {
-                title: "Add supplier companies",
-                detail: `${suppliers?.length || 0} suppliers · who you purchase from`,
-                done: !!suppliers?.length,
-              },
-              {
-                title: "Add or receive stock",
-                detail:
-                  "Opening quantities or supplier receipts with expiry dates",
-                done: batches.length > 0,
-              },
-              {
-                title: "Sell through POS",
-                detail: `${stockedProducts.length} products have sellable stock`,
-                done: stockedProducts.length > 0,
-              },
-            ].map((step, i) => (
-              <li key={step.title} className={step.done ? "done" : ""}>
-                <span>{i + 1}</span>
-                <div>
-                  <b>{step.title}</b>
-                  <small>{step.detail}</small>
-                </div>
-              </li>
-            ))}
-          </ol>
-          {!canReceive && (
-            <p className="stock-workflow-note">
-              {!activeProducts.length
-                ? "Start in Add products: enter product details and any opening quantity. CSV imports add catalog details only."
-                : "Add at least one supplier company before receiving its products into stock."}
-            </p>
-          )}
-        </section>
-      </State>
       <div className="stats-grid compact-stats">
         {[
           {
@@ -1123,16 +1025,30 @@ export function Inventory() {
           }
           subtitle={
             tab === "batches"
-              ? "Earliest valid expiry is allocated first during sales."
+              ? "Quantities and totals update from saved stock records. Profit is the expected gross profit on remaining stock (sale total minus purchase total), before discounts and expenses. The smaller amount shows profit per selling unit."
               : "Every received, sold, returned, or adjusted quantity is recorded."
           }
         >
-          <div className="toolbar">
+          <div className="toolbar wrap">
             <SearchBox
               value={search}
               onChange={setSearch}
               placeholder="Search product, barcode or batch…"
             />
+            {tab === "batches" && (
+              <select
+                aria-label="Category filter"
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+              >
+                <option value="all">All categories</option>
+                {(catalog?.categories || []).map((c: Row) => (
+                  <option key={c.id} value={String(c.id)}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            )}
             {tab === "batches" && (
               <select
                 aria-label="Expiry filter"
@@ -1151,88 +1067,154 @@ export function Inventory() {
           </div>
           <State loading={loading} error={error}>
             {tab === "batches" ? (
-              <Table
-                rows={filtered}
-                empty="No stock batches found"
-                columns={[
-                  {
-                    key: "product",
-                    label: "Product",
-                    render: (b) => (
-                      <div>
-                        <b>{b.product}</b>
-                        <small className="muted">
-                          {b.barcode || "No barcode"}
-                        </small>
-                      </div>
-                    ),
-                  },
-                  { key: "batch_number", label: "Batch" },
-                  {
-                    key: "supplier",
-                    label: "Supplier company",
-                    render: (b) => b.supplier || "—",
-                  },
-                  { key: "expiry_date", label: "Expiry" },
-                  {
-                    key: "remaining",
-                    label: "Remaining",
-                    render: (b) => `${qty(b.remaining)} ${b.unit}`,
-                  },
-                  {
-                    key: "unit_cost",
-                    label: "Batch cost",
-                    render: (b) => money(b.unit_cost),
-                  },
-                  {
-                    key: "status",
-                    label: "Status",
-                    render: (b) => (
-                      <Badge
-                        tone={
-                          b.status === "quarantine"
-                            ? "amber"
-                            : b.days_left !== null && b.days_left < 0
-                              ? "red"
-                              : b.remaining
-                                ? "green"
-                                : "neutral"
-                        }
-                      >
-                        {b.status === "quarantine"
-                          ? "Quarantine"
-                          : b.days_left !== null && b.days_left < 0
-                            ? "Expired"
-                            : b.remaining
-                              ? "Available"
-                              : "Depleted"}
-                      </Badge>
-                    ),
-                  },
-                  {
-                    key: "actions",
-                    label: "Actions",
-                    render: (b) => (
-                      <div className="row-actions">
-                        <button
-                          className="text-btn"
-                          onClick={() => setAdjust(b)}
+              <div className="inventory-batches">
+                <Table
+                  rows={filtered}
+                  empty="No stock batches found"
+                  columns={[
+                    {
+                      key: "product",
+                      label: "Product",
+                      render: (b) => (
+                        <div className="inventory-product">
+                          <b>{b.product}</b>
+                          <small className="muted">
+                            {b.barcode || "No barcode"}
+                          </small>
+                        </div>
+                      ),
+                    },
+                    {
+                      key: "remaining",
+                      label: "Remaining quantity",
+                      render: (b) => (
+                        <span className="inventory-remaining">
+                          <b>{qty(b.remaining)}</b>{" "}
+                          {b.unit === "Piece"
+                            ? b.remaining === 1000
+                              ? "item"
+                              : "items"
+                            : b.unit}
+                        </span>
+                      ),
+                    },
+                    { key: "category", label: "Category" },
+                    {
+                      key: "batch_number",
+                      label: "Batch",
+                      render: (b) => (
+                        <span className="inventory-batch-number">
+                          {b.batch_number}
+                        </span>
+                      ),
+                    },
+                    {
+                      key: "supplier",
+                      label: "Supplier company",
+                      render: (b) => b.supplier || "—",
+                    },
+                    { key: "expiry_date", label: "Expiry" },
+                    {
+                      key: "unit_cost",
+                      label: "Purchase price",
+                      render: (b) => money(b.unit_cost),
+                    },
+                    {
+                      key: "selling_price",
+                      label: "Sale price",
+                      render: (b) => money(b.selling_price),
+                    },
+                    {
+                      key: "cost_remaining",
+                      label: "Purchase total",
+                      render: (b) => money(b.cost_remaining),
+                    },
+                    {
+                      key: "sale_total",
+                      label: "Sale total",
+                      render: (b) =>
+                        money(
+                          Math.round((b.remaining * b.selling_price) / 1000),
+                        ),
+                    },
+                    {
+                      key: "profit",
+                      label: "Profit",
+                      render: (b) => {
+                        const profit =
+                          Math.round((b.remaining * b.selling_price) / 1000) -
+                          b.cost_remaining;
+                        return (
+                          <div className="inventory-profit">
+                            <b
+                              className={
+                                profit < 0
+                                  ? "danger-text"
+                                  : profit > 0
+                                    ? "success-text"
+                                    : "muted"
+                              }
+                            >
+                              {money(profit)}
+                            </b>
+                            <small className="muted">
+                              {money(b.selling_price - b.unit_cost)} /{" "}
+                              {unitBasis(b.unit)}
+                            </small>
+                          </div>
+                        );
+                      },
+                    },
+                    {
+                      key: "status",
+                      label: "Status",
+                      render: (b) => (
+                        <Badge
+                          tone={
+                            b.status === "quarantine"
+                              ? "amber"
+                              : b.days_left !== null && b.days_left < 0
+                                ? "red"
+                                : b.remaining
+                                  ? "green"
+                                  : "neutral"
+                          }
                         >
-                          Adjust
-                        </button>
-                        {b.status === "quarantine" && b.remaining > 0 && (
+                          {b.status === "quarantine"
+                            ? "Quarantine"
+                            : b.days_left !== null && b.days_left < 0
+                              ? "Expired"
+                              : b.remaining
+                                ? "Available"
+                                : "Depleted"}
+                        </Badge>
+                      ),
+                    },
+                    {
+                      key: "actions",
+                      label: "Actions",
+                      render: (b) => (
+                        <div className="row-actions">
                           <button
                             className="text-btn"
-                            onClick={() => setApprove(b)}
+                            onClick={() => setAdjust(b)}
                           >
-                            Inspect & approve
+                            Adjust
                           </button>
-                        )}
-                      </div>
-                    ),
-                  },
-                ]}
-              />
+                          {b.status === "quarantine" && b.remaining > 0 && (
+                            <button
+                              className="text-btn"
+                              onClick={() => setApprove(b)}
+                            >
+                              Inspect & approve
+                            </button>
+                          )}
+                        </div>
+                      ),
+                    },
+                  ]}
+                />
+              </div>
             ) : (
               <Table
                 rows={(data?.movements || []).filter((r: Row) =>

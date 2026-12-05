@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -31,6 +31,11 @@ beforeEach(() => {
 afterEach(() => {
   s?.db.close();
 });
+function backupDirectory(name: string) {
+  const directory = join(root, name);
+  mkdirSync(directory, { recursive: true });
+  return directory;
+}
 function removeKhataSchema() {
   s.db.exec(`ALTER TABLE payments DROP COLUMN khata_collection_id;
     ALTER TABLE loan_repayments DROP COLUMN khata_collection_id;
@@ -72,8 +77,7 @@ describe("phases 18–20: backups, restart, exports and receipts", () => {
     const backup = await createBackup(
       s,
       filename,
-      join(root, "version-6"),
-      false,
+      backupDirectory("version-6"),
     );
     expect(validateBackup(backup)).toBe(true);
     await restoreBackup(s, filename, backup);
@@ -128,8 +132,7 @@ describe("phases 18–20: backups, restart, exports and receipts", () => {
     const backup = await createBackup(
       s,
       filename,
-      join(root, "khata-backup"),
-      false,
+      backupDirectory("khata-backup"),
     );
     s.dispatch("khata.collect", {
       customer_id: id,
@@ -240,8 +243,7 @@ describe("phases 18–20: backups, restart, exports and receipts", () => {
     const backup = await createBackup(
       s,
       filename,
-      join(root, "old-backup"),
-      false,
+      backupDirectory("old-backup"),
     );
     expect(validateBackup(backup)).toBe(true);
     await restoreBackup(s, filename, backup);
@@ -275,8 +277,7 @@ describe("phases 18–20: backups, restart, exports and receipts", () => {
     const backup = await createBackup(
       s,
       filename,
-      join(root, "loan-backup"),
-      false,
+      backupDirectory("loan-backup"),
     );
     s.dispatch("loan.repay", {
       loan_id: id,
@@ -318,12 +319,7 @@ describe("phases 18–20: backups, restart, exports and receipts", () => {
   });
   it("backs up live WAL records using SQLite backup and validates the snapshot", async () => {
     s.dispatch("customer.save", { name: "Recorded before backup" });
-    const backup = await createBackup(
-      s,
-      filename,
-      join(root, "backups"),
-      false,
-    );
+    const backup = await createBackup(s, filename, backupDirectory("backups"));
     expect(validateBackup(backup)).toBe(true);
     expect(readFileSync(backup).subarray(0, 15).toString()).toBe(
       "SQLite format 3",

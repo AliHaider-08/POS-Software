@@ -30,10 +30,15 @@ import {
 import { day, Field, money, qty } from "../lib";
 
 const measuredUnits = ["Kilogram", "Gram", "Litre", "Millilitre"];
-const unique = (values: string[]) =>
+const companyNameKey = (value: string) =>
+  value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+const unique = (
+  values: string[],
+  key = (value: string) => value.toLowerCase(),
+) =>
   Array.from(
     new Map(
-      values.filter(Boolean).map((value) => [value.toLowerCase(), value]),
+      values.filter(Boolean).map((value) => [key(value), value]),
     ).values(),
   );
 
@@ -48,9 +53,19 @@ export default function ProductFormFields({
   onChange: (value: Row) => void;
   duplicateBarcode?: Row;
 }) {
+  const category = data.categories.find(
+    (c: Row) => c.id === Number(edit.category_id),
+  );
+  const chickenCategory = isChickenCategory(category?.name || "");
   const sections = useRef<Record<string, HTMLElement | null>>({});
   const root = useRef<HTMLDivElement>(null);
   const [activeSection, setActiveSection] = useState("product");
+  useEffect(() => {
+    if (chickenCategory)
+      setActiveSection((current) =>
+        current === "barcode" ? "product" : current,
+      );
+  }, [chickenCategory]);
   const [showAllNames, setShowAllNames] = useState(false);
   const [otherName, setOtherName] = useState(false);
   const [moreOptions, setMoreOptions] = useState(
@@ -64,8 +79,14 @@ export default function ProductFormFields({
   );
   const navigation = [
     { id: "product", label: "Product", icon: Package },
-    { id: "size", label: "Size & unit", icon: Layers },
-    { id: "barcode", label: "Barcode", icon: Barcode },
+    {
+      id: "size",
+      label: chickenCategory ? "Weight unit" : "Size & unit",
+      icon: Layers,
+    },
+    ...(!chickenCategory
+      ? [{ id: "barcode", label: "Barcode", icon: Barcode }]
+      : []),
     { id: "stock", label: "Prices & stock", icon: Wallet },
   ];
   function goToSection(id: string) {
@@ -127,14 +148,15 @@ export default function ProductFormFields({
     if (input.name === "selling_price") setSellingPrice(input.value);
     if (input.name === "purchase_price") setPurchasePrice(input.value);
   }
-  const category = data.categories.find(
-    (c: Row) => c.id === Number(edit.category_id),
-  );
-  const chickenCategory = isChickenCategory(category?.name || "");
   const productName = edit.family_name || edit.name || "";
   const brandNames = unique(
-    data.products.map((product: Row) => product.brand || ""),
+    category?.brand_suggestions ??
+      data.products.map((product: Row) => product.brand || ""),
+    companyNameKey,
   ).sort((a, b) => a.localeCompare(b));
+  const companyChoices = new Set(
+    (category?.brand_suggestions?.length ? brandNames : []).map(companyNameKey),
+  );
   const cleaningProfile = getCleaningProfile(category?.name || "", productName);
   const cleaningTypes = getCleaningTypeSuggestions(
     category?.name || "",
@@ -147,6 +169,11 @@ export default function ProductFormFields({
   const selectedUnit = data.units.find(
     (u: Row) => u.id === Number(edit.unit_id),
   )?.name;
+  const legacyChickenUnit =
+    chickenCategory &&
+    !!edit.id &&
+    !!selectedUnit &&
+    selectedUnit !== "Kilogram";
   const looseUnit = getProductLooseUnit(category?.name || "", productName);
   const quantityExample =
     selectedUnit === "Millilitre"
@@ -157,8 +184,10 @@ export default function ProductFormFields({
           ? "Quantity 0.5 means half a litre."
           : "Quantity 0.5 means half a kilogram.";
   const saleMode =
-    edit.selling_mode ??
-    (measuredUnits.includes(selectedUnit) ? "loose" : "packaged");
+    chickenCategory && !legacyChickenUnit
+      ? "loose"
+      : (edit.selling_mode ??
+        (measuredUnits.includes(selectedUnit) ? "loose" : "packaged"));
   const recommendation = sellingRecommendation(
     category?.name || "",
     productName,
@@ -175,7 +204,7 @@ export default function ProductFormFields({
           .filter((p: Row) => p.active && p.category_id === category.id)
           .map((p: Row) => p.family_name || p.name),
         ...getCategoryProductSuggestions(category.name),
-      ])
+      ]).filter((name) => !companyChoices.has(companyNameKey(name)))
     : [];
   const categorySizes = (category?.subtype_suggestions || []).filter(
     (size: string) => {
@@ -208,6 +237,14 @@ export default function ProductFormFields({
     : [];
   const patch = (value: Row) => onChange({ ...edit, ...value });
   useEffect(() => {
+    if (chickenCategory && !edit.id && edit.unit_id !== unitId("Kilogram")) {
+      patch({
+        unit_id: unitId("Kilogram"),
+        selling_mode: "loose",
+        unit_automatic: true,
+      });
+      return;
+    }
     if (!edit.id && category && edit.unit_automatic !== false) {
       const nextUnit = unitId(recommendation.unit);
       if (
@@ -241,8 +278,21 @@ export default function ProductFormFields({
         : {}),
     });
   }
+  function chooseCompany(brand: string) {
+    const nameFollowsCompany =
+      !edit.id &&
+      !edit.adding_variant &&
+      !otherName &&
+      (!productName.trim() ||
+        (!!edit.brand?.trim() &&
+          companyNameKey(productName) === companyNameKey(edit.brand)));
+    patch({
+      brand,
+      ...(nameFollowsCompany ? { name: brand, family_name: brand } : {}),
+    });
+  }
   function chooseMode(mode: string) {
-    if (edit.id) return;
+    if (edit.id || chickenCategory) return;
     const nextUnit =
       mode === "loose"
         ? looseUnit && looseUnit !== "Piece"
@@ -259,15 +309,53 @@ export default function ProductFormFields({
   const openingQuantity = edit.id
     ? (edit.stock || 0) / 1000
     : Number(edit.opening_quantity || 0);
+  const chickenOpening = chickenCategory && !edit.id;
+  const chickenTotalCost = Math.round(
+    Number(edit.opening_total_cost || 0) * 100,
+  );
+  const chickenWeight = Math.round(openingQuantity * 1000);
+  const chickenCostPerKg =
+    chickenWeight > 0
+      ? Math.round((chickenTotalCost * 1000) / chickenWeight)
+      : 0;
+  const openingQuantityField = !edit.id && (
+    <label className="field">
+      <span>
+        {chickenOpening ? "Chicken weight" : "Quantity"}{" "}
+        {selectedUnit ? `(${unitBasis(selectedUnit)})` : ""} <b>*</b>
+      </span>
+      <input
+        name="quantity"
+        aria-label="Quantity"
+        type="number"
+        min="0"
+        max="1000000"
+        step={quantityStep(selectedUnit || "Piece")}
+        required
+        value={edit.opening_quantity ?? "0"}
+        onChange={(event) => patch({ opening_quantity: event.target.value })}
+      />
+      <small>
+        {selectedUnit
+          ? `Opening quantity in ${selectedUnit}.`
+          : "Select a selling unit for this quantity."}{" "}
+        {saleMode === "loose"
+          ? "Decimals are allowed for weighed or liquid stock."
+          : "Enter the number of whole packs or items."}{" "}
+        Enter 0 to add stock later.
+      </small>
+    </label>
+  );
   const checks = [
     {
       label: "Product and category",
       complete: !!category && !!productName.trim(),
     },
     {
-      label: "Size and selling unit",
+      label: chickenCategory ? "Weight unit" : "Size and selling unit",
       complete:
-        !!selectedUnit && (!edit.adding_variant || !!edit.variant?.trim()),
+        !!selectedUnit &&
+        (chickenCategory || !edit.adding_variant || !!edit.variant?.trim()),
     },
     {
       label: "Selling price",
@@ -295,7 +383,13 @@ export default function ProductFormFields({
         });
       }}
     >
-      <nav className="product-entry-nav" aria-label="Product form sections">
+      <nav
+        className="product-entry-nav"
+        aria-label="Product form sections"
+        style={{
+          gridTemplateColumns: `repeat(${navigation.length}, minmax(0, 1fr))`,
+        }}
+      >
         {navigation.map(({ id, label, icon: Icon }, index) => (
           <button
             key={id}
@@ -440,7 +534,11 @@ export default function ProductFormFields({
                     aria-label="Company / brand name"
                     list="product-brand-names"
                     maxLength={100}
-                    placeholder="e.g. Lux"
+                    placeholder={
+                      category?.brand_suggestions?.length
+                        ? "Choose a suggestion or enter a company / brand"
+                        : "e.g. Lux"
+                    }
                     value={edit.brand || ""}
                     onChange={(event) => patch({ brand: event.target.value })}
                   />
@@ -456,6 +554,40 @@ export default function ProductFormFields({
                 </label>
               )}
             </div>
+            {!chickenCategory && !!category?.brand_suggestions?.length && (
+              <div
+                className="product-entry-suggestions"
+                role="group"
+                aria-label="Suggested companies / brands"
+              >
+                <small>Companies / brands in {category.name}</small>
+                <div className="category-chips product-subtype-suggestions">
+                  {brandNames.map((brand) => (
+                    <button
+                      key={brand}
+                      type="button"
+                      aria-pressed={
+                        companyNameKey(edit.brand || "") ===
+                        companyNameKey(brand)
+                      }
+                      className={
+                        companyNameKey(edit.brand || "") ===
+                        companyNameKey(brand)
+                          ? "selected"
+                          : ""
+                      }
+                      onClick={() => chooseCompany(brand)}
+                    >
+                      {brand}
+                    </button>
+                  ))}
+                </div>
+                <small>
+                  Add or remove suggestions in Categories → Edit. You can also
+                  type any company or brand above.
+                </small>
+              </div>
+            )}
             {category && (
               <div
                 className="product-entry-suggestions"
@@ -523,8 +655,14 @@ export default function ProductFormFields({
             <div className="product-entry-heading">
               <span>2</span>
               <div>
-                <h3>Size &amp; how you sell it</h3>
-                <p>Choose a pack size or sell loose by weight or volume.</p>
+                <h3>
+                  {chickenCategory ? "Weight unit" : "Size & how you sell it"}
+                </h3>
+                <p>
+                  {chickenCategory
+                    ? "Chicken is purchased and sold in kilograms only."
+                    : "Choose a pack size or sell loose by weight or volume."}
+                </p>
               </div>
             </div>
             <div
@@ -532,16 +670,18 @@ export default function ProductFormFields({
               role="radiogroup"
               aria-label="How this product is sold"
             >
-              <button
-                type="button"
-                role="radio"
-                aria-checked={saleMode === "packaged"}
-                disabled={!!edit.id}
-                onClick={() => chooseMode("packaged")}
-              >
-                <b>Pack / bottle / piece</b>
-                <small>Count whole packs, bottles, cans or items</small>
-              </button>
+              {!chickenCategory && (
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={saleMode === "packaged"}
+                  disabled={!!edit.id}
+                  onClick={() => chooseMode("packaged")}
+                >
+                  <b>Pack / bottle / piece</b>
+                  <small>Count whole packs, bottles, cans or items</small>
+                </button>
+              )}
               <button
                 type="button"
                 role="radio"
@@ -550,7 +690,11 @@ export default function ProductFormFields({
                 onClick={() => chooseMode("loose")}
               >
                 <b>Loose / by weight or volume</b>
-                <small>Measure stock in kilograms, grams or litres</small>
+                <small>
+                  {chickenCategory
+                    ? "Weigh chicken in kilograms; decimal kg are supported"
+                    : "Measure stock in kilograms, grams or litres"}
+                </small>
               </button>
             </div>
             <p
@@ -564,120 +708,130 @@ export default function ProductFormFields({
               {selectedUnit && selectedUnit !== recommendation.unit
                 ? `Currently priced and stocked per ${unitBasis(selectedUnit)}.`
                 : recommendation.guidance}{" "}
-              Choose a different selling mode or unit when needed.
+              {!chickenCategory &&
+                "Choose a different selling mode or unit when needed."}
             </p>
             <div className="form-grid">
-              <div>
-                <label className="field">
-                  <span>Subtype / size{edit.adding_variant && <b> *</b>}</span>
-                  <input
-                    name="variant"
-                    aria-label="Subtype / size"
-                    list="product-variant-sizes"
-                    maxLength={80}
-                    required={!!edit.adding_variant}
-                    placeholder={
-                      saleMode === "loose"
-                        ? "Optional type, e.g. Basmati or Boneless"
-                        : "Choose a size below or type your own"
-                    }
-                    value={edit.variant || ""}
-                    onChange={(event) =>
-                      patch({
-                        variant: event.target.value,
-                        suggested_variant: undefined,
-                      })
-                    }
-                  />
-                  <datalist id="product-variant-sizes">
-                    {variants.map((variant) => (
-                      <option key={variant} value={variant} />
-                    ))}
-                  </datalist>
-                  <small>
-                    Each saved subtype has its own barcode, price and stock.
-                  </small>
-                </label>
-                {cleaningTypes.length > 0 && (
-                  <div
-                    role="group"
-                    aria-label="Suggested cleaning types"
-                    className="product-entry-suggestions"
-                  >
+              {!chickenCategory && (
+                <div>
+                  <label className="field">
+                    <span>
+                      Subtype / size{edit.adding_variant && <b> *</b>}
+                    </span>
+                    <input
+                      name="variant"
+                      aria-label="Subtype / size"
+                      list="product-variant-sizes"
+                      maxLength={80}
+                      required={!!edit.adding_variant}
+                      placeholder={
+                        saleMode === "loose"
+                          ? "Optional type, e.g. Basmati or Boneless"
+                          : "Choose a size below or type your own"
+                      }
+                      value={edit.variant || ""}
+                      onChange={(event) =>
+                        patch({
+                          variant: event.target.value,
+                          suggested_variant: undefined,
+                        })
+                      }
+                    />
+                    <datalist id="product-variant-sizes">
+                      {variants.map((variant) => (
+                        <option key={variant} value={variant} />
+                      ))}
+                    </datalist>
                     <small>
-                      Choose a type, then a size. Both are saved as one subtype.
+                      Each saved subtype has its own barcode, price and stock.
                     </small>
-                    <div className="category-chips product-subtype-suggestions">
-                      {["", ...cleaningTypes].map((type) => (
+                  </label>
+                  {cleaningTypes.length > 0 && (
+                    <div
+                      role="group"
+                      aria-label="Suggested cleaning types"
+                      className="product-entry-suggestions"
+                    >
+                      <small>
+                        Choose a type, then a size. Both are saved as one
+                        subtype.
+                      </small>
+                      <div className="category-chips product-subtype-suggestions">
+                        {["", ...cleaningTypes].map((type) => (
+                          <button
+                            key={type || "size-only"}
+                            type="button"
+                            aria-pressed={cleaningSelection.type === type}
+                            className={
+                              cleaningSelection.type === type ? "selected" : ""
+                            }
+                            onClick={() => {
+                              const variant = cleaningVariant(
+                                type,
+                                cleaningSelection.size,
+                              );
+                              patch({ variant, suggested_variant: variant });
+                            }}
+                          >
+                            {type || "Size only"}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {variants.length > 0 && (
+                    <div
+                      className="category-chips product-subtype-suggestions"
+                      role="group"
+                      aria-label="Suggested subtypes"
+                    >
+                      {variants.map((variant) => (
                         <button
-                          key={type || "size-only"}
+                          key={variant}
                           type="button"
-                          aria-pressed={cleaningSelection.type === type}
+                          aria-pressed={
+                            edit.variant === variant ||
+                            (!!cleaningProfile &&
+                              cleaningSelection.size === variant)
+                          }
                           className={
-                            cleaningSelection.type === type ? "selected" : ""
+                            edit.variant === variant ||
+                            (!!cleaningProfile &&
+                              cleaningSelection.size === variant)
+                              ? "selected"
+                              : ""
                           }
                           onClick={() => {
-                            const variant = cleaningVariant(
-                              type,
-                              cleaningSelection.size,
-                            );
-                            patch({ variant, suggested_variant: variant });
+                            const selectedVariant =
+                              cleaningProfile &&
+                              (cleaningProfile.sizes.includes(variant) ||
+                                categorySizes.includes(variant))
+                                ? cleaningVariant(
+                                    cleaningSelection.type,
+                                    variant,
+                                  )
+                                : variant;
+                            patch({
+                              variant: selectedVariant,
+                              suggested_variant: selectedVariant,
+                            });
                           }}
                         >
-                          {type || "Size only"}
+                          {variant}
                         </button>
                       ))}
                     </div>
-                  </div>
-                )}
-                {variants.length > 0 && (
-                  <div
-                    className="category-chips product-subtype-suggestions"
-                    role="group"
-                    aria-label="Suggested subtypes"
-                  >
-                    {variants.map((variant) => (
-                      <button
-                        key={variant}
-                        type="button"
-                        aria-pressed={
-                          edit.variant === variant ||
-                          (!!cleaningProfile &&
-                            cleaningSelection.size === variant)
-                        }
-                        className={
-                          edit.variant === variant ||
-                          (!!cleaningProfile &&
-                            cleaningSelection.size === variant)
-                            ? "selected"
-                            : ""
-                        }
-                        onClick={() => {
-                          const selectedVariant =
-                            cleaningProfile &&
-                            (cleaningProfile.sizes.includes(variant) ||
-                              categorySizes.includes(variant))
-                              ? cleaningVariant(cleaningSelection.type, variant)
-                              : variant;
-                          patch({
-                            variant: selectedVariant,
-                            suggested_variant: selectedVariant,
-                          });
-                        }}
-                      >
-                        {variant}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
+                  )}
+                </div>
+              )}
               <label className="field">
                 <span>
                   Selling unit <b>*</b>
                 </span>
                 <select
-                  name="unit_id"
+                  name={legacyChickenUnit ? undefined : "unit_id"}
                   aria-label="Selling unit"
+                  disabled={legacyChickenUnit}
                   required
                   value={edit.unit_id || ""}
                   onChange={(event) => {
@@ -693,97 +847,119 @@ export default function ProductFormFields({
                     });
                   }}
                 >
-                  <option value="">Select selling unit</option>
-                  {data.units.map((u: Row) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name}
-                    </option>
-                  ))}
+                  {!chickenCategory && (
+                    <option value="">Select selling unit</option>
+                  )}
+                  {data.units
+                    .filter(
+                      (u: Row) =>
+                        !chickenCategory ||
+                        u.name === "Kilogram" ||
+                        (legacyChickenUnit && u.id === edit.unit_id),
+                    )
+                    .map((u: Row) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name}
+                      </option>
+                    ))}
                 </select>
+                {legacyChickenUnit && (
+                  <input type="hidden" name="unit_id" value={edit.unit_id} />
+                )}
                 <small>
-                  {saleMode === "loose"
-                    ? `Enter quantity and prices per ${selectedUnit || "selected unit"}. ${quantityExample}`
-                    : "Choose Piece or Packet to count whole packs or bottles. One sealed pack or bottle is quantity 1, whatever its labelled size."}{" "}
-                  Check prices and quantity if you change the selling unit.
+                  {legacyChickenUnit ? (
+                    "Historical stock retains its original unit. Create a new Chicken product in kilograms; existing quantities cannot be converted here."
+                  ) : chickenCategory ? (
+                    "Fixed to kg. Enter the actual weight; decimal kilograms are supported."
+                  ) : (
+                    <>
+                      {saleMode === "loose"
+                        ? `Enter quantity and prices per ${selectedUnit || "selected unit"}. ${quantityExample}`
+                        : "Choose Piece or Packet to count whole packs or bottles. One sealed pack or bottle is quantity 1, whatever its labelled size."}{" "}
+                      Check prices and quantity if you change the selling unit.
+                    </>
+                  )}
                 </small>
               </label>
             </div>
           </section>
 
-          <section
-            ref={(element) => {
-              sections.current.barcode = element;
-            }}
-            className="product-entry-section"
-            aria-label="Product barcode"
-          >
-            <div className="product-entry-heading">
-              <span>3</span>
-              <div>
-                <h3>Barcode</h3>
-                <p>Scan the code on this product, or generate one.</p>
+          {!chickenCategory && (
+            <section
+              ref={(element) => {
+                sections.current.barcode = element;
+              }}
+              className="product-entry-section"
+              aria-label="Product barcode"
+            >
+              <div className="product-entry-heading">
+                <span>3</span>
+                <div>
+                  <h3>Barcode</h3>
+                  <p>Scan the code on this product, or generate one.</p>
+                </div>
               </div>
-            </div>
-            <div className="product-barcode-row">
-              <label className="field">
-                <span>Barcode / internal code</span>
-                <input
-                  name="barcode"
-                  aria-label="Barcode / internal code"
-                  aria-describedby="product-barcode-help"
-                  aria-invalid={!!duplicateBarcode}
-                  value={edit.barcode || ""}
-                  placeholder="Click here and scan the product barcode"
-                  maxLength={100}
-                  autoComplete="off"
-                  spellCheck={false}
-                  onFocus={(event) => event.currentTarget.select()}
-                  onChange={(event) => patch({ barcode: event.target.value })}
-                  onKeyDown={(event) => {
-                    if (event.nativeEvent.isComposing) return;
-                    if (
-                      event.key === "Enter" ||
-                      (!event.shiftKey &&
-                        !!event.currentTarget.value.trim() &&
-                        isScanTerminator(
-                          event.key,
-                          data.settings.scanner_suffix,
-                        ))
-                    ) {
-                      event.preventDefault();
-                      patch({ barcode: event.currentTarget.value.trim() });
-                      event.currentTarget.select();
-                    }
-                  }}
-                />
-                <small
-                  id="product-barcode-help"
-                  role={duplicateBarcode ? "alert" : undefined}
+              <div className="product-barcode-row">
+                <label className="field">
+                  <span>Barcode / internal code</span>
+                  <input
+                    name="barcode"
+                    aria-label="Barcode / internal code"
+                    aria-describedby="product-barcode-help"
+                    aria-invalid={!!duplicateBarcode}
+                    value={edit.barcode || ""}
+                    placeholder="Click here and scan the product barcode"
+                    maxLength={100}
+                    autoComplete="off"
+                    spellCheck={false}
+                    onFocus={(event) => event.currentTarget.select()}
+                    onChange={(event) => patch({ barcode: event.target.value })}
+                    onKeyDown={(event) => {
+                      if (event.nativeEvent.isComposing) return;
+                      if (
+                        event.key === "Enter" ||
+                        (!event.shiftKey &&
+                          !!event.currentTarget.value.trim() &&
+                          isScanTerminator(
+                            event.key,
+                            data.settings.scanner_suffix,
+                          ))
+                      ) {
+                        event.preventDefault();
+                        patch({ barcode: event.currentTarget.value.trim() });
+                        event.currentTarget.select();
+                      }
+                    }}
+                  />
+                  <small
+                    id="product-barcode-help"
+                    role={duplicateBarcode ? "alert" : undefined}
+                  >
+                    {duplicateBarcode
+                      ? `This barcode is already assigned to ${duplicateBarcode.name}. Use a different barcode.`
+                      : "Scan or type the printed code. If there is no barcode, generate an internal code and print its label."}
+                  </small>
+                </label>
+                <button
+                  type="button"
+                  className="text-btn"
+                  onClick={() =>
+                    patch({
+                      barcode:
+                        "SSS-" +
+                        crypto
+                          .randomUUID()
+                          .slice(0, 12)
+                          .replaceAll("-", "")
+                          .toUpperCase(),
+                    })
+                  }
                 >
-                  {duplicateBarcode
-                    ? `This barcode is already assigned to ${duplicateBarcode.name}. Use a different barcode.`
-                    : "Scan or type the printed code. If there is no barcode, generate an internal code and print its label."}
-                </small>
-              </label>
-              <button
-                type="button"
-                className="text-btn"
-                onClick={() =>
-                  patch({
-                    barcode:
-                      "SSS-" +
-                      crypto
-                        .randomUUID()
-                        .slice(0, 12)
-                        .replaceAll("-", "")
-                        .toUpperCase(),
-                  })
-                }
-              >
-                Generate internal barcode
-              </button>
-            </div>
-          </section>
+                  Generate internal barcode
+                </button>
+              </div>
+            </section>
+          )}
 
           <section
             ref={(element) => {
@@ -793,30 +969,74 @@ export default function ProductFormFields({
             aria-label="Prices and stock"
           >
             <div className="product-entry-heading">
-              <span>4</span>
+              <span>{chickenCategory ? 3 : 4}</span>
               <div>
                 <h3>Prices &amp; stock</h3>
                 <p>
-                  {selectedUnit
-                    ? `Enter purchase cost and selling price per ${unitBasis(selectedUnit)}.`
-                    : "Choose the selling unit before entering prices and quantity."}
+                  {chickenOpening
+                    ? "Enter total chicken purchase cost and weight in kg. Cost per kg is calculated automatically."
+                    : selectedUnit
+                      ? `Enter purchase cost and selling price per ${unitBasis(selectedUnit)}.`
+                      : "Choose the selling unit before entering prices and quantity."}
                 </p>
               </div>
             </div>
             <div className="form-grid">
-              <Field
-                name="purchase_price"
-                label="Reference purchase price (PKR)"
-                type="number"
-                step="0.01"
-                min="0"
-                value={(edit.purchase_price || 0) / 100}
-                help={
-                  selectedUnit
-                    ? `Cost per ${unitBasis(selectedUnit)}; used to value opening stock.`
-                    : "Cost per selling unit; used to value opening stock."
-                }
-              />
+              {chickenOpening ? (
+                <>
+                  <label className="field">
+                    <span>Total chicken purchase cost (PKR)</span>
+                    <input
+                      name="opening_total_cost"
+                      aria-label="Chicken total purchase cost (PKR)"
+                      type="number"
+                      min="0"
+                      max="1000000000"
+                      step="0.01"
+                      required
+                      value={edit.opening_total_cost ?? "0"}
+                      onChange={(event) =>
+                        patch({ opening_total_cost: event.target.value })
+                      }
+                    />
+                    <small>
+                      Total cost for the opening chicken weight, e.g. 15,000 for
+                      20 kg.
+                    </small>
+                  </label>
+                  {openingQuantityField}
+                  <div className="product-entry-note span-2">
+                    <strong>Purchase price per kg: </strong>
+                    <output aria-label="Calculated purchase cost per kg (PKR)">
+                      {chickenWeight > 0
+                        ? `${money(chickenCostPerKg)} per kg`
+                        : "Enter the total weight in kg"}
+                    </output>
+                    <div>
+                      {money(chickenTotalCost)} ÷ {qty(chickenWeight)} kg
+                    </div>
+                    <input
+                      type="hidden"
+                      name="purchase_price"
+                      value={(chickenCostPerKg / 100).toFixed(2)}
+                    />
+                  </div>
+                </>
+              ) : (
+                <Field
+                  name="purchase_price"
+                  label="Reference purchase price (PKR)"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={(edit.purchase_price || 0) / 100}
+                  help={
+                    selectedUnit
+                      ? `Cost per ${unitBasis(selectedUnit)}; used to value opening stock.`
+                      : "Cost per selling unit; used to value opening stock."
+                  }
+                />
+              )}
               <Field
                 name="selling_price"
                 label="Selling price (PKR)"
@@ -831,53 +1051,27 @@ export default function ProductFormFields({
                     : "Price per selling unit."
                 }
               />
-              {!edit.id && (
-                <label className="field">
-                  <span>
-                    Quantity{" "}
-                    {selectedUnit ? `(${unitBasis(selectedUnit)})` : ""}{" "}
-                    <b>*</b>
-                  </span>
+              {!chickenOpening && openingQuantityField}
+              {!chickenCategory && (
+                <label className="field checkbox">
+                  <span>Track expiry dates</span>
                   <input
-                    name="quantity"
-                    aria-label="Quantity"
-                    type="number"
-                    min="0"
-                    max="1000000"
-                    step={quantityStep(selectedUnit || "Piece")}
-                    required
-                    value={edit.opening_quantity ?? "0"}
+                    type="checkbox"
+                    name="expiry_tracking"
+                    aria-label="Track expiry dates"
+                    checked={!!edit.expiry_tracking}
                     onChange={(event) =>
-                      patch({ opening_quantity: event.target.value })
+                      patch({
+                        expiry_tracking: event.target.checked,
+                        ...(!event.target.checked
+                          ? { opening_expiry: "" }
+                          : {}),
+                      })
                     }
                   />
-                  <small>
-                    {selectedUnit
-                      ? `Opening quantity in ${selectedUnit}.`
-                      : "Select a selling unit for this quantity."}{" "}
-                    {saleMode === "loose"
-                      ? "Decimals are allowed for weighed or liquid stock."
-                      : "Enter the number of whole packs or items."}{" "}
-                    Enter 0 to add stock later.
-                  </small>
                 </label>
               )}
-              <label className="field checkbox">
-                <span>Track expiry dates</span>
-                <input
-                  type="checkbox"
-                  name="expiry_tracking"
-                  aria-label="Track expiry dates"
-                  checked={!!edit.expiry_tracking}
-                  onChange={(event) =>
-                    patch({
-                      expiry_tracking: event.target.checked,
-                      ...(!event.target.checked ? { opening_expiry: "" } : {}),
-                    })
-                  }
-                />
-              </label>
-              {!edit.id && (
+              {!chickenCategory && !edit.id && (
                 <label className="field">
                   <span>
                     Expiry date
@@ -959,7 +1153,9 @@ export default function ProductFormFields({
           <span className="product-summary-caption">PRODUCT PREVIEW</span>
           <h3 className="product-summary-title">
             {productName.trim() || "Your new product"}
-            {edit.variant ? ` · ${edit.variant}` : ""}
+            {edit.variant && (!chickenCategory || edit.id)
+              ? ` · ${edit.variant}`
+              : ""}
           </h3>
           <p className="product-summary-category">
             {category?.name || "Choose a category to get started"}
@@ -985,6 +1181,12 @@ export default function ProductFormFields({
               <dt>Selling price</dt>
               <dd>{money(Math.round(Number(sellingPrice || 0) * 100))}</dd>
             </div>
+            {chickenOpening && (
+              <div>
+                <dt>Purchase cost per kg</dt>
+                <dd>{money(chickenCostPerKg)}</dd>
+              </div>
+            )}
             <div>
               <dt>{edit.id ? "Current stock" : "Opening stock"}</dt>
               <dd>
@@ -992,22 +1194,30 @@ export default function ProductFormFields({
                 {selectedUnit ? ` ${selectedUnit}` : ""}
               </dd>
             </div>
-            <div>
-              <dt>Barcode</dt>
-              <dd>{edit.barcode || "Optional"}</dd>
-            </div>
+            {!chickenCategory && (
+              <div>
+                <dt>Barcode</dt>
+                <dd>{edit.barcode || "Optional"}</dd>
+              </div>
+            )}
           </dl>
           {!edit.id && (
             <div className="product-summary-total">
               <span>Opening stock value</span>
               <strong>
                 {money(
-                  Math.round(
-                    openingQuantity * Number(purchasePrice || 0) * 100,
-                  ),
+                  chickenOpening
+                    ? chickenTotalCost
+                    : Math.round(
+                        openingQuantity * Number(purchasePrice || 0) * 100,
+                      ),
                 )}
               </strong>
-              <small>Based on your purchase price</small>
+              <small>
+                {chickenOpening
+                  ? "Exact total cost for the entered weight"
+                  : "Based on your purchase price"}
+              </small>
             </div>
           )}
           <ul className="product-summary-checklist">

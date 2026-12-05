@@ -131,8 +131,8 @@ test("category-first entry distinguishes packaged rice, liquid oil and loose chi
       .getByLabel("Category", { exact: true })
       .selectOption({ label: "Drinks" });
     await modal
-      .getByRole("group", { name: "Suggested products" })
-      .getByRole("button", { name: "7UP", exact: true })
+      .getByRole("group", { name: "Suggested companies / brands" })
+      .getByRole("button", { name: "7 Up", exact: true })
       .click();
     await modal
       .getByRole("group", { name: "Suggested subtypes" })
@@ -143,7 +143,10 @@ test("category-first entry distinguishes packaged rice, liquid oil and loose chi
       .selectOption({ label: "Chicken" });
     await expect(
       modal.getByLabel("Subtype / size", { exact: true }),
-    ).toHaveValue("");
+    ).toHaveCount(0);
+    await expect(
+      modal.getByRole("group", { name: "Suggested subtypes", exact: true }),
+    ).toHaveCount(0);
     await modal
       .getByRole("group", { name: "Suggested products" })
       .getByRole("button", { name: "Boneless chicken", exact: true })
@@ -156,7 +159,7 @@ test("category-first entry distinguishes packaged rice, liquid oil and loose chi
         .getByLabel("Selling unit", { exact: true })
         .locator("option:checked"),
     ).toHaveText("Kilogram");
-    await modal.getByLabel("Barcode / internal code").fill("CHICKEN-BONELESS");
+    await expect(modal.getByLabel("Barcode / internal code")).toHaveCount(0);
     await modal.getByLabel("Quantity", { exact: true }).fill("2.5");
     await modal.getByLabel("Selling price (PKR)", { exact: true }).fill("1000");
     await modal
@@ -179,12 +182,15 @@ test("category-first entry distinguishes packaged rice, liquid oil and loose chi
       selling_price: 55000,
     });
     expect(
-      products.find((p: any) => p.barcode === "CHICKEN-BONELESS"),
+      products.find((p: any) => p.name === "Boneless chicken"),
     ).toMatchObject({
       name: "Boneless chicken",
       unit: "Kilogram",
       stock: 2500,
       selling_price: 100000,
+      barcode: "",
+      variant: "",
+      family_id: null,
     });
   } finally {
     await app.close();

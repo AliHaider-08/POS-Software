@@ -13,7 +13,8 @@ import type { Row, User } from "../shared/types";
 import type { DB } from "./database";
 import { CASHIER_ACTIONS } from "../shared/access";
 import { categorySubtypeDefaults } from "../shared/subtypes";
-import { isWeighedChicken } from "../shared/chicken";
+import { categoryBrandDefaults } from "../shared/brands";
+import { isChickenCategory, isWeighedChicken } from "../shared/chicken";
 import {
   khataSummary,
   khataDetail,
@@ -278,6 +279,24 @@ export class StoreService {
           throw new Error("Opening stock expiry cannot be before today.");
         if (opening.expiry_date) p.expiry_tracking = true;
       }
+      const category = this.one(
+        "SELECT name FROM categories WHERE id=?",
+        p.category_id,
+      );
+      const unit = this.one("SELECT name FROM units WHERE id=?", p.unit_id);
+      if (isChickenCategory(category?.name || "") && unit?.name !== "Kilogram")
+        throw new Error(
+          "Chicken products must use Kilogram as their selling unit.",
+        );
+      if (opening?.total_cost !== undefined) {
+        if (!isWeighedChicken(category?.name || "", unit?.name || ""))
+          throw new Error(
+            "Total opening purchase cost entry requires a Chicken product sold by Kilogram.",
+          );
+        p.purchase_price = V.money.parse(
+          V.prorate(opening.total_cost, 1000, opening.quantity),
+        );
+      }
       const existingProduct = p.id
         ? this.one(
             "SELECT p.*,f.name AS family_name FROM products p LEFT JOIN product_families f ON f.id=p.family_id WHERE p.id=?",
@@ -393,7 +412,8 @@ export class StoreService {
           );
       }
       if (opening) {
-        const cost = V.rounded(p.purchase_price, opening.quantity);
+        const cost =
+          opening.total_cost ?? V.rounded(p.purchase_price, opening.quantity);
         const batch = Number(
           this.run(
             "INSERT INTO product_batches(product_id,batch_number,purchase_date,expiry_date,received,remaining,unit_cost,cost_remaining) VALUES(?,?,?,?,?,?,?,?)",
@@ -449,6 +469,10 @@ export class StoreService {
           item.product_id,
         );
         if (!product) throw new Error("Product unavailable.");
+        if (isChickenCategory(product.category) && product.unit !== "Kilogram")
+          throw new Error(
+            "Chicken purchases require a product sold by Kilogram.",
+          );
         if (product.expiry_tracking && !item.expiry_date)
           throw new Error(`Expiry date required for ${product.name}.`);
         if (item.expiry_date && item.expiry_date < p.date)
@@ -1141,7 +1165,7 @@ export class StoreService {
   }
   batches() {
     return this.all(
-      "SELECT b.*,p.name AS product,p.expiry_tracking,COALESCE((SELECT code FROM barcodes WHERE product_id=p.id LIMIT 1),'') AS barcode,u.name AS unit,s.name AS supplier,CAST(julianday(b.expiry_date)-julianday(date('now','localtime')) AS INTEGER) AS days_left FROM product_batches b JOIN products p ON p.id=b.product_id JOIN units u ON u.id=p.unit_id LEFT JOIN suppliers s ON s.id=b.supplier_id ORDER BY b.expiry_date IS NULL,b.expiry_date,b.id",
+      "SELECT b.*,p.name AS product,p.expiry_tracking,p.category_id,c.name AS category,p.selling_price,COALESCE((SELECT code FROM barcodes WHERE product_id=p.id LIMIT 1),'') AS barcode,u.name AS unit,s.name AS supplier,CAST(julianday(b.expiry_date)-julianday(date('now','localtime')) AS INTEGER) AS days_left FROM product_batches b JOIN products p ON p.id=b.product_id JOIN categories c ON c.id=p.category_id JOIN units u ON u.id=p.unit_id LEFT JOIN suppliers s ON s.id=b.supplier_id ORDER BY b.expiry_date IS NULL,b.expiry_date,b.id",
     );
   }
   cashStatus() {
@@ -1604,6 +1628,10 @@ export class StoreService {
             (category) => ({
               ...category,
               subtype_suggestions: JSON.parse(category.subtype_suggestions),
+              brand_suggestions:
+                category.brand_suggestions === null
+                  ? null
+                  : JSON.parse(category.brand_suggestions),
             }),
           ),
           units: this.all("SELECT * FROM units"),
@@ -1634,6 +1662,11 @@ export class StoreService {
               .array(z.string().trim().min(1).max(80))
               .max(40)
               .optional(),
+            brand_suggestions: z
+              .array(z.string().trim().min(1).max(100))
+              .max(40)
+              .nullable()
+              .optional(),
           })
           .parse(payload);
         return this.db.transaction(() => {
@@ -1662,6 +1695,28 @@ export class StoreService {
             this.run(
               "UPDATE categories SET subtype_suggestions=? WHERE id=?",
               JSON.stringify(unique),
+              p.id ??
+                this.one("SELECT id FROM categories WHERE name=?", p.name).id,
+            );
+          }
+          const brands =
+            p.brand_suggestions !== undefined
+              ? p.brand_suggestions
+              : p.id
+                ? undefined
+                : categoryBrandDefaults(p.name);
+          if (brands !== undefined) {
+            const unique =
+              brands === null
+                ? null
+                : Array.from(
+                    new Map(
+                      brands.map((value) => [value.toLowerCase(), value]),
+                    ).values(),
+                  );
+            this.run(
+              "UPDATE categories SET brand_suggestions=? WHERE id=?",
+              unique === null ? null : JSON.stringify(unique),
               p.id ??
                 this.one("SELECT id FROM categories WHERE name=?", p.name).id,
             );

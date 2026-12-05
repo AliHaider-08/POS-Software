@@ -22,6 +22,7 @@ import bwipjs from "bwip-js/node";
 import { openDatabase } from "./database";
 import { StoreService } from "./service";
 import {
+  configureBackup,
   createBackup,
   csv,
   escapeHTML,
@@ -30,9 +31,9 @@ import {
   reportValue,
   receiptHTML,
   restoreBackup,
+  runAutomaticBackup,
   stamp,
   validateBackup,
-  verifyExternal,
 } from "./files";
 import * as V from "../shared/validation";
 import type { Row, Result } from "../shared/types";
@@ -394,6 +395,7 @@ async function systemAction(action: string, payload: unknown) {
     case "backup.status": {
       const settings = store.settings();
       let versions: Row[] = [];
+      let error = backupError;
       try {
         if (settings.backup_directory)
           versions = readdirSync(settings.backup_directory)
@@ -402,15 +404,18 @@ async function systemAction(action: string, payload: unknown) {
               name,
               size: statSync(join(settings.backup_directory, name)).size,
             }))
-            .reverse();
+            .sort((a, b) => b.name.localeCompare(a.name));
+        if (settings.backup_directory && !versions.length)
+          error =
+            "No backups found in this folder. Select Back up now to create one.";
       } catch {
-        backupError =
-          "Backup drive is unavailable. Reconnect the external drive.";
+        error =
+          "Backup folder is unavailable. Reconnect its drive or choose another backup folder.";
       }
       return {
         directory: settings.backup_directory,
         last: settings.last_backup,
-        error: backupError,
+        error,
         versions,
         integrity: store.db.pragma("quick_check", { simple: true }),
         database: databasePath,
@@ -418,29 +423,26 @@ async function systemAction(action: string, payload: unknown) {
     }
     case "backup.choose": {
       const selected = await dialog.showOpenDialog(mainWindow, {
-        title: "Choose backup folder on a USB or external drive",
+        title: "Choose backup folder, for example E:\\POS backup",
         properties: ["openDirectory", "createDirectory"],
       });
       if (selected.canceled) return null;
       const directory = selected.filePaths[0];
-      await verifyExternal(databasePath, directory);
-      store.run(
-        "UPDATE settings SET value=? WHERE key=?",
-        JSON.stringify(directory),
-        "backup_directory",
-      );
-      store.audit("backup_location_changed", {});
-      await createBackup(store, databasePath, directory);
+      await configureBackup(store, databasePath, directory);
       backupError = "";
       return directory;
     }
     case "backup.create": {
       const directory = store.settings().backup_directory;
-      if (!directory)
-        throw new Error("Configure a USB or external backup drive first.");
-      const file = await createBackup(store, databasePath, directory);
-      backupError = "";
-      return file;
+      if (!directory) throw new Error("Choose a backup folder first.");
+      try {
+        const file = await createBackup(store, databasePath, directory);
+        backupError = "";
+        return file;
+      } catch (error) {
+        backupError = error instanceof Error ? error.message : "Backup failed.";
+        throw error;
+      }
     }
     case "backup.validate": {
       const selected = await dialog.showOpenDialog(mainWindow, {
@@ -686,25 +688,15 @@ async function systemAction(action: string, payload: unknown) {
       throw new Error("Unknown operation.");
   }
 }
-async function dailyBackup() {
+async function automaticBackup() {
   try {
-    if (!store.status().initialized) return;
-    const settings = store.settings();
-    if (!settings.backup_directory) {
-      backupError = "Connect an external backup drive and configure backups.";
-      return;
-    }
-    if (
-      !settings.last_backup ||
-      new Date(settings.last_backup).toLocaleDateString("en-CA") !==
-        new Date().toLocaleDateString("en-CA")
-    )
-      await createBackup(store, databasePath, settings.backup_directory);
-    backupError = "";
+    const snapshot = await runAutomaticBackup(store, databasePath);
+    if (snapshot) backupError = "";
   } catch (error) {
-    backupError =
+    const message =
       error instanceof Error ? error.message : "Automatic backup failed.";
-    log(error);
+    if (message !== backupError) log(error);
+    backupError = message;
   }
 }
 const systemActions = new Set([
@@ -881,10 +873,10 @@ else {
           ? process.env.VITE_DEV_SERVER_URL
           : "store://app/index.html",
       );
-      void exclusive(dailyBackup);
+      void exclusive(automaticBackup);
       const timer = setInterval(
-        () => void exclusive(dailyBackup),
-        60 * 60 * 1000,
+        () => void exclusive(automaticBackup),
+        60 * 1000,
       );
       timer.unref();
     })

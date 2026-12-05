@@ -40,7 +40,7 @@ Vite/esbuild bundle the renderer libraries and Zod, so those packages are build 
 
 ## Start using the store
 
-1. Configure an external backup drive in **Backup & Restore**. The application verifies it is a different physical drive from the database.
+1. In **Backup & Restore**, select **Choose backup folder** and choose or create a folder such as `E:\POS backup`. Local folders, other partitions and USB drives are supported. The first verified backup is created immediately, and the folder is saved for future automatic backups.
 2. Add or review categories, then add products with their selling units, prices, barcodes, minimum stock, and expiry-tracking preference.
 3. Add suppliers and enter opening supplier balances, if any. Add customers with opening credit balances as needed.
 4. Use **Open register** in **POS / New Sale** (available to admins and cashiers), entering the actual cash float in the drawer, or zero for an empty drawer. Admins can also open it in **Expenses & Cash**. If cash checkout is blocked by a closed register, **Open register to continue** opens the same dialog and keeps the bill and payment amount; then select **Complete sale**.
@@ -66,7 +66,7 @@ See [the user guide](docs/USER-GUIDE.md) and [architecture notes](docs/ARCHITECT
 
 SQLite is opened with WAL, foreign keys, a busy timeout, and versioned migrations. The installation directory contains application files only. Never delete or replace the database to update the app.
 
-External backups use the SQLite backup API and are checked for integrity before being reported as successful. Daily backups run at startup and hourly checks **while the application is open**. All versions are retained. If the configured USB drive is absent, reconnect it and select **Back up now**. The app must be open and the computer running to perform scheduled backups.
+Backups use the SQLite backup API and are checked for integrity before being reported as successful. Daily operations continue to be saved in the local database; the chosen backup folder receives dated snapshots containing all saved records up to that time. Automatic backups run when due at startup, every hour, and at the start of each new local day **while the application is open**. The app checks each minute and retries unavailable folders automatically. All versions are retained. If the configured folder or drive is absent, reconnect it or choose another folder. **Back up now** creates an additional snapshot whenever needed. The app must be open and the computer running to perform scheduled backups. A folder on a separate physical drive provides protection against failure of the database drive.
 
 Restore validates the selected file, makes a recovery snapshot, checkpoints and closes the active database, replaces it, applies supported migrations, and requires sign-in again. Recovery copies remain in `database/`; these are supplemental copies, not the external backup.
 

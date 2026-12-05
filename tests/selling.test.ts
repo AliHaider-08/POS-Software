@@ -66,8 +66,25 @@ describe("product selling rules", () => {
     ).toMatchObject({ unit: "Litre", mode: "loose" });
     expect(
       sellingRecommendation("Chicken", "Boneless chicken", "500 g", "packaged"),
-    ).toMatchObject({ unit: "Piece", mode: "packaged" });
+    ).toMatchObject({ unit: "Kilogram", mode: "loose" });
   });
+  it.each([
+    ["Chicken", "Packaged chicken", "Box"],
+    ["Chicken", "Chicken pieces", "Pack of 6"],
+    ["Poultry", "Canned chicken", "Can"],
+    ["Chicken", "Chicken breast", "500 g"],
+  ])(
+    "keeps %s / %s / %s priced and stocked by kg",
+    (category, product, variant) => {
+      expect(
+        sellingRecommendation(category, product, variant, "packaged"),
+      ).toMatchObject({
+        unit: "Kilogram",
+        mode: "loose",
+        looseUnit: "Kilogram",
+      });
+    },
+  );
   it("offers appropriate sizes for dairy, frozen products and bakery goods", () => {
     expect(getProductSizeSuggestions("Sweets and Mithai", "Barfi")).toEqual(
       expect.arrayContaining(["500 g", "Box", "Piece"]),

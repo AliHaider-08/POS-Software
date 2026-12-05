@@ -1,4 +1,5 @@
 import { getProductLooseUnit } from "./subtypes";
+import { isChickenCategory } from "./chicken";
 
 export const isMeasuredUnit = (unit: string) =>
   ["Kilogram", "Gram", "Litre", "Millilitre"].includes(unit);
@@ -24,6 +25,14 @@ export function sellingRecommendation(
   variant = "",
   preferredMode?: string,
 ) {
+  if (isChickenCategory(category))
+    return {
+      unit: "Kilogram",
+      mode: "loose",
+      looseUnit: "Kilogram",
+      guidance:
+        "Chicken uses kilograms only. Enter total purchase cost and weight to calculate cost per kg; set the selling price per kg separately.",
+    };
   const product = name.trim().toLowerCase();
   const group = category.trim().toLowerCase();
   const size = variant.trim().toLowerCase();
