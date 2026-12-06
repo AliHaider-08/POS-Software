@@ -23,6 +23,8 @@ import { openDatabase } from "./database";
 import { StoreService } from "./service";
 import {
   configureBackup,
+  configureBackupProtection,
+  withReadableBackup,
   backupWarning,
   createBackup,
   csv,
@@ -89,6 +91,74 @@ process.on("unhandledRejection", log);
 let store: StoreService;
 let mainWindow: BrowserWindow;
 let backupError = "";
+let closingApproved = false;
+let closePromptPending = false;
+// Existing isolated automation can close its disposable stores without a
+// dialog. Dedicated shutdown tests opt in. Installed client builds always ask.
+const shouldPromptForBackup = () =>
+  store?.status().initialized &&
+  (app.isPackaged ||
+    !process.env.SALEEM_TEST_DATA ||
+    process.env.SALEEM_TEST_CLOSE_PROMPT === "1");
+
+async function backUpSavedRecords() {
+  try {
+    const directory = store.settings().backup_directory;
+    const file = directory
+      ? await createBackup(store, databasePath, directory)
+      : await configureBackup(store, databasePath, join(root, "backups"));
+    backupError = "";
+    return file;
+  } catch (error) {
+    backupError = error instanceof Error ? error.message : "Backup failed.";
+    throw error;
+  }
+}
+
+async function requestCloseWithBackup() {
+  if (closePromptPending || closingApproved) return;
+  closePromptPending = true;
+  try {
+    await exclusive(async () => {
+      const choice = await dialog.showMessageBox(mainWindow, {
+        type: "question",
+        title: "Back up before closing",
+        message: "Would you like to back up your store before closing?",
+        detail:
+          "Back up & close creates and verifies a copy of your saved records. Keep your backup drive connected. Unsaved forms are not included.",
+        buttons: ["Back up & close", "Cancel", "Close without backup"],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true,
+      });
+      if (choice.response !== 0 && choice.response !== 2) return;
+      if (choice.response === 0) {
+        try {
+          await backUpSavedRecords();
+        } catch (error) {
+          backupError =
+            error instanceof Error ? error.message : "Backup failed.";
+          log(error);
+          await dialog.showMessageBox(mainWindow, {
+            type: "error",
+            title: "Backup failed — app kept open",
+            message:
+              "Your backup could not be completed. The app will stay open.",
+            detail: `${backupError}\nReconnect your backup drive or choose another folder in Backup & Restore, then try closing again.`,
+            buttons: ["OK"],
+          });
+          return;
+        }
+      }
+      closingApproved = true;
+      mainWindow.close();
+    });
+  } catch (error) {
+    log(error);
+  } finally {
+    closePromptPending = false;
+  }
+}
 let queue: Promise<unknown> = Promise.resolve();
 let queuedOperations = 0;
 function exclusive<T>(work: () => Promise<T> | T): Promise<T> {
@@ -400,7 +470,7 @@ async function systemAction(action: string, payload: unknown) {
       try {
         if (settings.backup_directory)
           versions = readdirSync(settings.backup_directory)
-            .filter((name) => /^saleem-backup-.+\.db$/.test(name))
+            .filter((name) => /^saleem-backup-.+\.(db|posbak)$/.test(name))
             .map((name) => ({
               name,
               size: statSync(join(settings.backup_directory, name)).size,
@@ -415,6 +485,15 @@ async function systemAction(action: string, payload: unknown) {
       }
       return {
         directory: settings.backup_directory,
+        encrypted: !!store.one(
+          "SELECT 1 FROM settings WHERE key='backup_encryption_key'",
+        ),
+        retention: settings.backup_retention || 0,
+        retentionWarning: settings.backup_retention_warning || "",
+        provider:
+          settings.backup_provider === "google-drive"
+            ? "google-drive"
+            : "local",
         last: settings.last_backup,
         error: backupWarning(settings, versions, error),
         versions,
@@ -422,59 +501,79 @@ async function systemAction(action: string, payload: unknown) {
         database: databasePath,
       };
     }
-    case "backup.choose": {
+    case "backup.choose":
+    case "backup.chooseGoogleDrive": {
+      const googleDrive = action === "backup.chooseGoogleDrive";
       const selected = await dialog.showOpenDialog(mainWindow, {
-        title: "Choose backup folder, for example E:\\POS backup",
+        title: googleDrive
+          ? "Choose POS Backups inside your mirrored Google Drive folder"
+          : "Choose backup folder, for example E:\\POS backup",
         properties: ["openDirectory", "createDirectory"],
       });
-      if (selected.canceled) return null;
+      if (selected.canceled || !selected.filePaths[0]) return null;
       const directory = selected.filePaths[0];
-      await configureBackup(store, databasePath, directory);
+      await configureBackup(
+        store,
+        databasePath,
+        directory,
+        googleDrive ? "google-drive" : "local",
+      );
       backupError = "";
       return directory;
     }
     case "backup.create": {
-      const directory = store.settings().backup_directory;
-      if (!directory) throw new Error("Choose a backup folder first.");
-      try {
-        const file = await createBackup(store, databasePath, directory);
-        backupError = "";
-        return file;
-      } catch (error) {
-        backupError = error instanceof Error ? error.message : "Backup failed.";
-        throw error;
-      }
+      return backUpSavedRecords();
     }
+    case "backup.protection.save":
+      return configureBackupProtection(store, payload);
     case "backup.validate": {
       const selected = await dialog.showOpenDialog(mainWindow, {
         properties: ["openFile"],
-        filters: [{ name: "SQLite backup", extensions: ["db"] }],
+        filters: [{ name: "POS backup", extensions: ["db", "posbak"] }],
       });
       if (selected.canceled) return null;
-      validateBackup(selected.filePaths[0]);
+      const p = z
+        .object({ passphrase: z.string().max(200).optional() })
+        .parse(payload || {});
+      await withReadableBackup(
+        selected.filePaths[0],
+        join(root, "database"),
+        p.passphrase,
+        validateBackup,
+      );
       return "Backup integrity and schema checks passed.";
     }
     case "backup.restore": {
       const selected = await dialog.showOpenDialog(mainWindow, {
         title: "Select a backup to restore",
         properties: ["openFile"],
-        filters: [{ name: "SQLite backup", extensions: ["db"] }],
+        filters: [{ name: "POS backup", extensions: ["db", "posbak"] }],
       });
       if (selected.canceled) return null;
-      validateBackup(selected.filePaths[0]);
-      const confirmation = await dialog.showMessageBox(mainWindow, {
-        type: "warning",
-        buttons: ["Cancel", "Restore backup"],
-        defaultId: 0,
-        cancelId: 0,
-        title: "Restore database",
-        message: "Replace current business data with this backup?",
-        detail:
-          "A recovery copy of your current database will be saved first. You will need to sign in again.",
-      });
-      if (confirmation.response !== 1) return null;
-      await restoreBackup(store, databasePath, selected.filePaths[0]);
-      return true;
+      const p = z
+        .object({ passphrase: z.string().max(200).optional() })
+        .parse(payload || {});
+      return withReadableBackup(
+        selected.filePaths[0],
+        join(root, "database"),
+        p.passphrase,
+        async (filename) => {
+          validateBackup(filename);
+          const confirmation = await dialog.showMessageBox(mainWindow, {
+            type: "warning",
+            buttons: ["Cancel", "Restore backup"],
+            defaultId: 0,
+            cancelId: 0,
+            title: "Restore database",
+            message: "Replace current business data with this backup?",
+            detail:
+              "A recovery copy of your current database will be saved first. You will need to sign in again.",
+          });
+          if (confirmation.response !== 1) return null;
+          await restoreBackup(store, databasePath, filename);
+          return true;
+        },
+      );
     }
     case "backup.integrity": {
       const result = store.db.pragma("integrity_check", { simple: true });
@@ -713,7 +812,9 @@ const systemActions = new Set([
   "app.info",
   "backup.status",
   "backup.choose",
+  "backup.chooseGoogleDrive",
   "backup.create",
+  "backup.protection.save",
   "backup.validate",
   "backup.restore",
   "backup.integrity",
@@ -800,6 +901,12 @@ else {
         },
       });
       mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+      mainWindow.on("close", (event) => {
+        if (!closingApproved && shouldPromptForBackup()) {
+          event.preventDefault();
+          void requestCloseWithBackup();
+        }
+      });
       mainWindow.webContents.on("will-navigate", (event) =>
         event.preventDefault(),
       );
@@ -887,7 +994,18 @@ else {
       app.quit();
     });
   app.on("window-all-closed", () => app.quit());
-  app.on("before-quit", () => {
+  app.on("before-quit", (event) => {
+    if (
+      !closingApproved &&
+      shouldPromptForBackup() &&
+      mainWindow &&
+      !mainWindow.isDestroyed()
+    ) {
+      event.preventDefault();
+      void requestCloseWithBackup();
+    }
+  });
+  app.on("will-quit", () => {
     try {
       store?.db.close();
     } catch {}

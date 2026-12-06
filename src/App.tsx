@@ -30,6 +30,7 @@ import storeLogo from "./Images/LogoSaleem.png";
 import DigitalClock from "./components/DigitalClock";
 import BismillahBanner from "./components/BismillahBanner";
 import SessionGuard from "./components/SessionGuard";
+import AccountRecovery from "./components/AccountRecovery";
 import Dashboard from "./pages/Dashboard";
 import POS from "./pages/POS";
 import { Products, Categories, Parties } from "./pages/Catalog";
@@ -81,6 +82,7 @@ export default function App() {
   const [collapsed, setCollapsed] = useState(false);
   const [help, setHelp] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [recovering, setRecovering] = useState(false);
   useEffect(() => {
     api("status")
       .then((v) => {
@@ -290,6 +292,14 @@ export default function App() {
                   />
                 )}
               </Form>
+              {initialized && (
+                <button
+                  className="text-btn"
+                  onClick={() => setRecovering(true)}
+                >
+                  Forgot owner password?
+                </button>
+              )}
               <div className="auth-offline">
                 <ShieldCheck size={16} />
                 Works entirely offline. Your data stays here.
@@ -304,6 +314,7 @@ export default function App() {
           </section>
         </main>
         <Toast />
+        {recovering && <AccountRecovery onClose={() => setRecovering(false)} />}
       </>
     );
   const activePage = user.role === "cashier" ? "POS / New Sale" : page;

@@ -39,7 +39,7 @@ const packagedFiles = listPackage(archive)
   .filter((filename) => !statFile(archive, normalize(filename)).files);
 for (const filename of packagedFiles) {
   assert.ok(
-    !/\.(db|sqlite|sqlite3|db-wal|db-shm|pfx|p12|key)$/i.test(filename),
+    !/\.(db|sqlite|sqlite3|db-wal|db-shm|posbak|db\.partial|posbak\.partial|pfx|p12|key)$/i.test(filename),
     `Business data or signing keys must not ship: ${filename}`,
   );
   assert.ok(

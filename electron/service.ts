@@ -102,7 +102,7 @@ export class StoreService {
       receipt_direct_print: false,
       ...Object.fromEntries(
         this.all(
-          "SELECT * FROM settings WHERE key <> 'finance_password_hash'",
+          "SELECT * FROM settings WHERE key NOT IN ('finance_password_hash','backup_encryption_key')",
         ).map((r) => [r.key, JSON.parse(r.value)]),
       ),
     };
@@ -111,6 +111,107 @@ export class StoreService {
     this.requireUser();
     if (this.user?.role !== "admin")
       throw new Error("Administrator permission required.");
+  }
+  confirmAdministrator(password: string) {
+    this.requireAdmin();
+    const key = `account:${this.user!.id}`;
+    const attempt = this.failures.get(key);
+    if (attempt && attempt.until > Date.now())
+      throw new Error("Too many attempts. Try again later.");
+    const row = this.one(
+      "SELECT password_hash FROM users WHERE id=?",
+      this.user!.id,
+    );
+    if (!verifyPassword(password, row.password_hash)) {
+      this.failures.set(key, { count: (attempt?.count || 0) + 1, until: 0 });
+      this.audit("administrator_confirmation_failed", {});
+      throw new Error("Administrator password is incorrect.");
+    }
+    this.failures.delete(key);
+  }
+  private generateRecoveryCode(payload: unknown) {
+    const p = z
+      .object({ administrator_password: z.string().min(1).max(200) })
+      .parse(payload);
+    this.confirmAdministrator(p.administrator_password);
+    const code = randomBytes(32).toString("hex");
+    this.db.transaction(() => {
+      this.run(
+        "INSERT INTO account_recovery_codes(user_id,code_hash) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET code_hash=excluded.code_hash,created_at=CURRENT_TIMESTAMP,used_at=NULL",
+        this.user!.id,
+        createHash("sha256").update(code).digest("hex"),
+      );
+      this.audit("owner_recovery_code_generated", { user_id: this.user!.id });
+    })();
+    return {
+      code: code
+        .toUpperCase()
+        .match(/.{1,8}/g)!
+        .join("-"),
+    };
+  }
+  private recoverAccount(payload: unknown) {
+    const p = z
+      .object({
+        username: V.text,
+        code: z.string().max(200),
+        password: V.newPassword,
+        confirm_password: z.string().max(200),
+      })
+      .parse(payload);
+    if (p.password !== p.confirm_password)
+      throw new Error("Passwords do not match.");
+    if (this.user) throw new Error("Sign out before recovering an account.");
+    const account = this.one(
+      "SELECT u.* FROM users u JOIN roles r ON r.id=u.role_id WHERE u.username=? COLLATE NOCASE AND r.name='admin' AND u.active=1",
+      p.username,
+    );
+    const key = `recovery:${account?.id || "unknown"}`;
+    const attempt = this.failures.get(key);
+    const message =
+      "Recovery details are incorrect or temporarily locked. Use an unused owner recovery code.";
+    if (attempt && attempt.until > Date.now()) throw new Error(message);
+    const saved = account
+      ? this.one(
+          "SELECT * FROM account_recovery_codes WHERE user_id=? AND used_at IS NULL",
+          account.id,
+        )
+      : null;
+    const hash = createHash("sha256")
+      .update(p.code.replace(/[\s-]/g, "").toLowerCase())
+      .digest("hex");
+    if (
+      !saved ||
+      !timingSafeEqual(
+        Buffer.from(hash, "hex"),
+        Buffer.from(saved.code_hash, "hex"),
+      )
+    ) {
+      this.failures.set(key, { count: (attempt?.count || 0) + 1, until: 0 });
+      this.audit("owner_recovery_failed", {});
+      throw new Error(message);
+    }
+    const passwordHash = hashPassword(p.password);
+    this.db.transaction(() => {
+      if (
+        !this.run(
+          "UPDATE account_recovery_codes SET used_at=CURRENT_TIMESTAMP WHERE user_id=? AND code_hash=? AND used_at IS NULL",
+          account.id,
+          hash,
+        ).changes
+      )
+        throw new Error(message);
+      this.run(
+        "UPDATE users SET password_hash=? WHERE id=?",
+        passwordHash,
+        account.id,
+      );
+      this.audit("owner_account_recovered", { user_id: account.id });
+      this.failures.delete(key);
+      this.failures.delete(`account:${account.id}`);
+    })();
+    this.lockSession("account_recovered");
+    return true;
   }
   requireOperation(action: string) {
     this.requireUser();
@@ -332,6 +433,11 @@ export class StoreService {
         p.category_id,
       );
       const unit = this.one("SELECT name FROM units WHERE id=?", p.unit_id);
+      if (
+        opening &&
+        !validSellingQuantity(opening.quantity, unit?.name || "Piece")
+      )
+        throw new Error(sellingQuantityError(unit?.name || "Piece"));
       if (isChickenCategory(category?.name || "") && unit?.name !== "Kilogram")
         throw new Error(
           "Chicken products must use Kilogram as their selling unit.",
@@ -754,6 +860,10 @@ export class StoreService {
             );
         if (!product?.active || !product.category || !product.unit)
           throw new Error("Product, category or selling unit unavailable.");
+        if (!validSellingQuantity(item.quantity, product.unit))
+          throw new Error(
+            `${product.name}: ${sellingQuantityError(product.unit)}`,
+          );
         if (isChickenCategory(product.category) && product.unit !== "Kilogram")
           throw new Error(
             "Chicken products must use Kilogram as their selling unit.",
@@ -1002,15 +1112,49 @@ export class StoreService {
       );
     }
   }
+  private fingerprint(payload: unknown) {
+    return createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+  }
+  private checkRetry(
+    operation: string,
+    requestId: string,
+    fingerprint: string,
+  ) {
+    const saved = this.one(
+      "SELECT fingerprint FROM operation_requests WHERE operation=? AND request_id=?",
+      operation,
+      requestId,
+    );
+    if (!saved || saved.fingerprint !== fingerprint)
+      throw new Error(
+        "This request was already saved with different or older details. Open the original invoice or payment to verify it before starting a new transaction.",
+      );
+  }
+  private rememberRequest(
+    operation: string,
+    requestId: string,
+    fingerprint: string,
+  ) {
+    this.run(
+      "INSERT INTO operation_requests(operation,request_id,fingerprint) VALUES(?,?,?)",
+      operation,
+      requestId,
+      fingerprint,
+    );
+  }
   completePurchase(payload: unknown) {
     this.requireAdmin();
     const p = V.purchase.parse(payload);
+    const fingerprint = this.fingerprint(p);
     return this.db.transaction(() => {
       const existing = this.one(
         "SELECT id FROM purchases WHERE request_id=?",
         p.request_id,
       );
-      if (existing) return existing.id;
+      if (existing) {
+        this.checkRetry("purchase", p.request_id, fingerprint);
+        return existing.id;
+      }
       this.method(p.payment_method);
       if (!this.one("SELECT id FROM suppliers WHERE id=?", p.supplier_id))
         throw new Error("Supplier not found.");
@@ -1023,6 +1167,10 @@ export class StoreService {
           item.product_id,
         );
         if (!product) throw new Error("Product unavailable.");
+        if (!validSellingQuantity(item.quantity, product.unit))
+          throw new Error(
+            `${product.name}: ${sellingQuantityError(product.unit)}`,
+          );
         if (isChickenCategory(product.category) && product.unit !== "Kilogram")
           throw new Error(
             "Chicken purchases require a product sold by Kilogram.",
@@ -1084,11 +1232,13 @@ export class StoreService {
         );
       this.cash(-p.paid, "purchase", invoice, p.payment_method);
       this.audit("purchase_completed", { id: purchaseId, total });
+      this.rememberRequest("purchase", p.request_id, fingerprint);
       return purchaseId;
     })();
   }
   completeSale(payload: unknown) {
     const p = V.sale.parse(payload);
+    const fingerprint = this.fingerprint(p);
     return this.db.transaction(() => {
       const existing = this.one(
         "SELECT id,user_id FROM sales WHERE request_id=?",
@@ -1097,6 +1247,7 @@ export class StoreService {
       if (existing) {
         if (this.user!.role !== "admin" && existing.user_id !== this.user!.id)
           throw new Error("This sale belongs to another cashier.");
+        this.checkRetry("sale", p.request_id, fingerprint);
         return this.saleDetail(existing.id);
       }
       const settings = this.settings();
@@ -1278,6 +1429,7 @@ export class StoreService {
           );
       }
       this.audit("sale_completed", { id: saleId, total, cost });
+      this.rememberRequest("sale", p.request_id, fingerprint);
       return this.saleDetail(saleId);
     })();
   }
@@ -1791,6 +1943,7 @@ export class StoreService {
   recordPayment(payload: unknown) {
     this.requireAdmin();
     const p = V.payment.parse(payload);
+    const fingerprint = this.fingerprint(p);
     const table = p.kind === "customer" ? "customers" : "suppliers";
     return this.db.transaction(() => {
       if (p.request_id) {
@@ -1798,7 +1951,10 @@ export class StoreService {
           "SELECT id FROM payments WHERE request_id=?",
           p.request_id,
         );
-        if (existing) return existing.id;
+        if (existing) {
+          this.checkRetry("payment", p.request_id, fingerprint);
+          return existing.id;
+        }
       }
       this.method(p.payment_method);
       const date = p.date || today();
@@ -1840,6 +1996,8 @@ export class StoreService {
         p.payment_method,
       );
       this.audit("payment_recorded", p);
+      if (p.request_id)
+        this.rememberRequest("payment", p.request_id, fingerprint);
       return paymentId;
     })();
   }
@@ -2193,8 +2351,22 @@ export class StoreService {
     if (action === "status") return this.status();
     if (action === "setup") return this.setup(payload);
     if (action === "login") return this.login(payload);
+    if (action === "account.recover") return this.recoverAccount(payload);
     this.requireOperation(action);
     switch (action) {
+      case "recovery.status": {
+        this.requireAdmin();
+        const row = this.one(
+          "SELECT created_at,used_at FROM account_recovery_codes WHERE user_id=?",
+          this.user!.id,
+        );
+        return {
+          configured: !!row && !row.used_at,
+          created_at: row?.created_at || null,
+        };
+      }
+      case "recovery.generate":
+        return this.generateRecoveryCode(payload);
       case "finance.status":
         return this.financeStatus();
       case "finance.password.set":
@@ -2889,6 +3061,8 @@ export class StoreService {
               Number(p.active),
               p.id,
             );
+            if (p.password || previous!.role_id !== newRole || !p.active)
+              this.run("DELETE FROM account_recovery_codes WHERE user_id=?", p.id);
             if (p.password) {
               const hash = hashPassword(p.password);
               this.run(
@@ -2941,13 +3115,19 @@ export class StoreService {
         }
         this.failures.delete(key);
         const passwordHash = hashPassword(p.password);
-        this.run(
-          "UPDATE users SET password_hash=? WHERE id=?",
-          passwordHash,
-          this.user!.id,
-        );
+        this.db.transaction(() => {
+          this.run(
+            "UPDATE users SET password_hash=? WHERE id=?",
+            passwordHash,
+            this.user!.id,
+          );
+          this.run(
+            "DELETE FROM account_recovery_codes WHERE user_id=?",
+            this.user!.id,
+          );
+          this.audit("password_changed", {});
+        })();
         this.sessionPasswordHash = passwordHash;
-        this.audit("password_changed", {});
         this.financeAccess = null;
         return;
       }

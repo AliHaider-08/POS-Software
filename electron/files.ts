@@ -5,6 +5,7 @@ import {
   createWriteStream,
   existsSync,
   mkdirSync,
+  lstatSync,
   readFileSync,
   renameSync,
   realpathSync,
@@ -20,6 +21,16 @@ import {
 } from "./database";
 import type { StoreService } from "./service";
 import type { Row } from "../shared/types";
+import {
+  createBackupProtection,
+  decryptSnapshot,
+  encryptSnapshot,
+  isEncryptedBackup,
+  parseBackupProtection,
+  type BackupProtection,
+} from "./encrypted-backup";
+import { z } from "zod";
+import { newPassword } from "../shared/validation";
 export const stamp = () => new Date().toISOString().replace(/[:.]/g, "-");
 export function backupWarning(
   settings: Row,
@@ -73,6 +84,15 @@ export function validateBackup(filename: string) {
         )
         .all() as Row[];
       for (const { name } of tables) {
+        if (
+          migration.version < 16 &&
+          [
+            "operation_requests",
+            "account_recovery_codes",
+            "managed_backups",
+          ].includes(name)
+        )
+          continue;
         if (migration.version < 15 && name === "purchase_product_links")
           continue;
         if (migration.version < 14 && name === "purchase_documents") continue;
@@ -323,11 +343,20 @@ export async function createBackup(
     throw new Error(
       "Choose a backup folder separate from the live database folder.",
     );
+  const configured = s.one(
+    "SELECT value FROM settings WHERE key='backup_encryption_key'",
+  );
+  const protection = configured
+    ? parseBackupProtection(JSON.parse(configured.value))
+    : null;
   const destination = join(
     directory,
-    `saleem-backup-${stamp()}-${randomUUID()}.db`,
+    `saleem-backup-${stamp()}-${randomUUID()}.${protection ? "posbak" : "db"}`,
   );
-  const pending = destination + ".partial";
+  // Plaintext staging stays outside any cloud sync destination.
+  const pending = protection
+    ? join(dirname(source), `backup-plaintext-${randomUUID()}.partial`)
+    : destination + ".partial";
   try {
     await s.db.backup(pending);
     // Keep each snapshot self-contained when it is later opened read-only.
@@ -338,9 +367,17 @@ export async function createBackup(
       snapshot.close();
     }
     validateBackup(pending);
-    renameSync(pending, destination);
+    if (protection) {
+      await encryptSnapshot(pending, destination + ".partial", protection);
+      renameSync(destination + ".partial", destination);
+    } else renameSync(pending, destination);
   } finally {
-    for (const temporary of [pending, pending + "-wal", pending + "-shm"]) {
+    for (const temporary of [
+      pending,
+      pending + "-wal",
+      pending + "-shm",
+      destination + ".partial",
+    ]) {
       try {
         if (existsSync(temporary)) unlinkSync(temporary);
       } catch {}
@@ -356,12 +393,140 @@ export async function createBackup(
     JSON.stringify(basename(destination)),
   );
   s.audit("backup_created", { file: basename(destination) });
+  s.run(
+    "INSERT INTO managed_backups(directory,filename,created_at) VALUES(?,?,?)",
+    realpathSync(directory),
+    basename(destination),
+    new Date().toISOString(),
+  );
+  pruneBackups(s, directory);
   return destination;
+}
+export function configureBackupProtection(s: StoreService, payload: unknown) {
+  const p = z
+    .object({
+      mode: z.enum(["keep", "enable", "off"]),
+      administrator_password: z.string().min(1).max(200),
+      retention: z.union([
+        z.literal(0),
+        z.literal(30),
+        z.literal(90),
+        z.literal(365),
+      ]),
+      passphrase: z.string().max(200).default(""),
+      confirm_passphrase: z.string().max(200).default(""),
+    })
+    .parse(payload);
+  s.confirmAdministrator(p.administrator_password);
+  let protection: BackupProtection | undefined;
+  if (p.mode === "enable") {
+    newPassword.min(16).parse(p.passphrase);
+    if (p.passphrase !== p.confirm_passphrase)
+      throw new Error("Backup passphrases do not match.");
+    protection = createBackupProtection(p.passphrase);
+  }
+  s.db.transaction(() => {
+    if (protection)
+      s.run(
+        "INSERT INTO settings(key,value) VALUES('backup_encryption_key',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        JSON.stringify(protection),
+      );
+    if (p.mode === "off")
+      s.run("DELETE FROM settings WHERE key='backup_encryption_key'");
+    s.run(
+      "INSERT INTO settings(key,value) VALUES('backup_retention',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+      JSON.stringify(p.retention),
+    );
+    s.audit("backup_protection_changed", {
+      mode: p.mode,
+      retention: p.retention,
+    });
+  })();
+  return true;
+}
+export function pruneBackups(s: StoreService, directory: string) {
+  const keep = s.settings().backup_retention;
+  if (![30, 90, 365].includes(keep)) return;
+  const actual = realpathSync(directory);
+  const tracked = s.all(
+    "SELECT filename FROM managed_backups WHERE directory=? ORDER BY created_at DESC,filename DESC",
+    actual,
+  );
+  let retained = 0,
+    removed = 0;
+  let warning = "";
+  for (const row of tracked) {
+    const name = row.filename;
+    if (
+      basename(name) !== name ||
+      !/^saleem-backup-.+\.(db|posbak)$/.test(name)
+    )
+      continue;
+    const file = join(actual, name);
+    try {
+      const stat = lstatSync(file);
+      if (
+        !stat.isFile() ||
+        stat.isSymbolicLink() ||
+        realpathSync(dirname(file)) !== actual
+      )
+        continue;
+      retained++;
+      if (retained <= keep) continue;
+      unlinkSync(file);
+      s.run(
+        "DELETE FROM managed_backups WHERE directory=? AND filename=?",
+        actual,
+        name,
+      );
+      removed++;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT")
+        s.run(
+          "DELETE FROM managed_backups WHERE directory=? AND filename=?",
+          actual,
+          name,
+        );
+      else
+        warning =
+          "Some older backups could not be removed. Check folder permissions.";
+    }
+  }
+  s.run(
+    "INSERT INTO settings(key,value) VALUES('backup_retention_warning',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+    JSON.stringify(warning),
+  );
+  if (removed) s.audit("backup_retention_applied", { removed, keep });
+}
+export async function withReadableBackup<T>(
+  filename: string,
+  tempDirectory: string,
+  passphrase: string | undefined,
+  work: (readable: string) => T | Promise<T>,
+): Promise<T> {
+  if (!isEncryptedBackup(filename)) return work(filename);
+  if (!passphrase)
+    throw new Error(
+      "Enter this encrypted backup's passphrase before validating or restoring it.",
+    );
+  const temporary = join(tempDirectory, `decrypt-backup-${randomUUID()}.db`);
+  try {
+    await decryptSnapshot(filename, temporary, passphrase);
+    validateBackup(temporary);
+    return await work(temporary);
+  } finally {
+    for (const file of [temporary, temporary + "-wal", temporary + "-shm"]) {
+      try {
+        if (existsSync(file)) unlinkSync(file);
+      } catch {}
+    }
+  }
 }
 export async function configureBackup(
   s: StoreService,
   source: string,
   directory: string,
+  provider: "local" | "google-drive" = "local",
 ) {
   mkdirSync(directory, { recursive: true });
   const destination = await createBackup(s, source, directory);
@@ -371,6 +536,10 @@ export async function configureBackup(
     "backup_directory",
   );
   s.audit("backup_location_changed", {});
+  s.run(
+    "INSERT INTO settings(key,value) VALUES('backup_provider',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+    JSON.stringify(provider),
+  );
   return destination;
 }
 export async function runAutomaticBackup(

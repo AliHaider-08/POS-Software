@@ -84,7 +84,7 @@ test("local backup folder, verified versions, failed selection and automatic res
     await expect(page.locator(".backup-banner")).toContainText("Action needed");
     await expect(
       page.getByRole("button", { name: "Back up now", exact: true }),
-    ).toBeDisabled();
+    ).toBeEnabled();
 
     await choose(null);
     await expect(

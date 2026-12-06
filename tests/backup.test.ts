@@ -55,6 +55,22 @@ function customerNames(backup: string) {
 }
 
 describe("backups to a chosen local folder", () => {
+  it("persists the Google Drive folder preference, retains it on failed setup and can switch back to local", async () => {
+    await configureBackup(store, filename, directory, "google-drive");
+    expect(store.settings().backup_provider).toBe("google-drive");
+    store.db.close();
+    store = new StoreService(openDatabase(filename));
+    expect(store.settings().backup_provider).toBe("google-drive");
+    const invalid = join(root, "invalid-file");
+    writeFileSync(invalid, "occupied");
+    await expect(configureBackup(store, filename, invalid)).rejects.toThrow();
+    expect(store.settings()).toMatchObject({
+      backup_provider: "google-drive",
+      backup_directory: directory,
+    });
+    await configureBackup(store, filename, join(root, "local-backups"));
+    expect(store.settings().backup_provider).toBe("local");
+  });
   it("warns about stale, missing and empty last-success files", async () => {
     const file = await configureBackup(store, filename, directory);
     const settings = store.settings();

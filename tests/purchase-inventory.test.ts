@@ -63,7 +63,7 @@ describe("save supplier purchase before adding inventory", () => {
     s.dispatch("cash.open", { opening: 100000 });
     const existing = s.dispatch(
       "product.save",
-      product({ name: "Existing rice", barcode: "RICE" }),
+      product({ name: "Existing rice", barcode: "RICE", unit_id: s.one("SELECT id FROM units WHERE name='Kilogram'").id }),
     );
     const bill = s.dispatch(
       "purchase.save",

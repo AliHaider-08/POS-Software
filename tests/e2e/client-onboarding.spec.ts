@@ -95,6 +95,12 @@ test("each client registers its own business before use and signs in after resta
       expect((await call("catalog")).products).toEqual([]);
       expect(await call("suppliers")).toEqual([]);
       expect(await call("sales")).toEqual([]);
+      expect(await call("customers")).toEqual([]);
+      expect(await call("purchases")).toEqual([]);
+      expect(await call("loans")).toEqual([]);
+      expect(await call("expenses")).toEqual([]);
+      expect(await call("held.list")).toEqual([]);
+      expect((await call("inventory")).batches).toEqual([]);
       expect((await call("settings")).business_name).toBe(name);
       await call("supplier.save", { name: `${name} supplier` });
       await app.close();

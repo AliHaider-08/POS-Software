@@ -9,6 +9,9 @@ output/
 *.db
 *.db-wal
 *.db-shm
+*.db.partial
+*.posbak
+*.posbak.partial
 *.log
 .env
 .env.*

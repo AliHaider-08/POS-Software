@@ -15,6 +15,7 @@ import {
   AlertTriangle,
   ImagePlus,
   HardDrive,
+  Cloud,
   LockKeyhole,
 } from "lucide-react";
 import {
@@ -40,6 +41,8 @@ import {
 import type { Row } from "../../shared/types";
 import PrivateFinances from "../components/PrivateFinances";
 import DeviceSettings from "../components/DeviceSettings";
+import { RecoverySettings } from "../components/AccountRecovery";
+import BackupProtection from "../components/BackupProtection";
 import { PrivacyPasswordSettings } from "../components/PrivacyPassword";
 export function ExpensesCash() {
   const { data: cash, error, loading } = useData("cash");
@@ -636,6 +639,7 @@ export function Backups() {
   const { data, error, loading } = useData("backup.status");
   const [busy, setBusy] = useState(false);
   const [restore, setRestore] = useState(false);
+  const [backupPassphrase, setBackupPassphrase] = useState("");
   const protectedBackup = !!data?.directory && !!data?.last && !data?.error;
   useEffect(() => {
     const timer = setInterval(() => useApp.getState().refresh(), 60 * 1000);
@@ -644,13 +648,21 @@ export function Backups() {
   async function operation(action: string, message: string) {
     setBusy(true);
     try {
-      const value = await perform(action, undefined, message);
+      const readsFile =
+        action === "backup.validate" || action === "backup.restore";
+      const value = await perform(
+        action,
+        readsFile ? { passphrase: backupPassphrase } : undefined,
+        message,
+      );
       if (action === "backup.integrity" || action === "backup.validate") {
         if (value) useApp.getState().notify(value);
       }
       if (action === "backup.restore" && value) useApp.getState().setUser(null);
     } catch {
     } finally {
+      if (action === "backup.validate" || action === "backup.restore")
+        setBackupPassphrase("");
       setBusy(false);
     }
   }
@@ -662,7 +674,7 @@ export function Backups() {
         actions={
           <button
             className="btn primary"
-            disabled={busy || !data?.directory}
+            disabled={busy}
             onClick={() =>
               operation("backup.create", "Backup created and verified")
             }
@@ -691,13 +703,13 @@ export function Backups() {
                     ? "Automatic backups are enabled"
                     : data.directory
                       ? "Your backup folder needs attention"
-                      : "Choose a folder for automatic backups"}
+                      : "Create your first backup"}
                 </h3>
                 <p>
                   {data.error ||
                     (protectedBackup
                       ? "A verified backup is saved every hour and when a new day starts, while the app is open and the folder is available."
-                      : "Choose a local folder, such as E:\\POS backup. The first verified backup is created immediately.")}
+                      : "Select Back up now to save directly to the app’s local backup folder. Choose backup folder to use an external drive instead.")}
                 </p>
               </div>
               <Badge tone={protectedBackup ? "green" : "amber"}>
@@ -707,7 +719,7 @@ export function Backups() {
             <div className="two-columns">
               <Section
                 title="Backup settings"
-                subtitle="Save automatic copies in a local folder or on a USB drive."
+                subtitle="Save copies locally, on a USB drive, or in a Google Drive sync folder."
               >
                 <div className="settings-block">
                   <label>Backup location</label>
@@ -730,6 +742,14 @@ export function Backups() {
                   </button>
                   <dl>
                     <div>
+                      <dt>Backup destination</dt>
+                      <dd>
+                        {data.provider === "google-drive"
+                          ? "Google Drive sync folder"
+                          : "Local or external folder"}
+                      </dd>
+                    </div>
+                    <div>
                       <dt>Schedule</dt>
                       <dd>Every hour & each new day, while the app is open</dd>
                     </div>
@@ -743,7 +763,11 @@ export function Backups() {
                     </div>
                     <div>
                       <dt>Versions kept</dt>
-                      <dd>All backups are preserved</dd>
+                      <dd>
+                        {data.retention
+                          ? `Latest ${data.retention} tracked backups`
+                          : "All backups are preserved"}
+                      </dd>
                     </div>
                   </dl>
                   <p className="muted">
@@ -751,6 +775,41 @@ export function Backups() {
                     includes all saved records up to that time. Keep the folder
                     available while the app is open.
                   </p>
+                  <div className="settings-block">
+                    <label>Google Drive backup</label>
+                    <p>
+                      Install Google Drive for desktop, sign in with the
+                      client’s account, and select Mirror files. Create a
+                      private POS Backups folder inside My Drive, then select
+                      that folder below.
+                    </p>
+                    <button
+                      className="btn"
+                      disabled={busy}
+                      onClick={() =>
+                        operation(
+                          "backup.chooseGoogleDrive",
+                          "Google Drive folder saved and local backup verified. Check Google Drive for upload status.",
+                        )
+                      }
+                    >
+                      <Cloud size={17} /> Use Google Drive folder
+                    </button>
+                    <p className="muted">
+                      Setup is needed once. Back up now, automatic backups and
+                      Back up & close will use the saved folder without asking
+                      again. Keep the active database in its current location.
+                    </p>
+                    {data.provider === "google-drive" && (
+                      <div className="info-banner" role="status">
+                        Local backup files are verified by POS. Cloud upload is
+                        handled by Google Drive for desktop and is not verified
+                        here. Keep Drive running with internet access and
+                        confirm syncing finishes before shutting down the
+                        computer.
+                      </div>
+                    )}
+                  </div>
                 </div>
               </Section>
               <Section
@@ -776,6 +835,16 @@ export function Backups() {
                     saved separately in your chosen folder.
                   </p>
                   <div className="button-stack">
+                    <label className="field">
+                      <span>Backup passphrase (encrypted files only)</span>
+                      <input
+                        aria-label="Backup passphrase (encrypted files only)"
+                        type="password"
+                        autoComplete="off"
+                        value={backupPassphrase}
+                        onChange={(e) => setBackupPassphrase(e.target.value)}
+                      />
+                    </label>
                     <button
                       className="btn"
                       disabled={busy}
@@ -808,6 +877,13 @@ export function Backups() {
                 </div>
               </Section>
             </div>
+            <BackupProtection
+              encrypted={data.encrypted}
+              retention={data.retention}
+            />
+            {data.retentionWarning && (
+              <div className="info-banner">{data.retentionWarning}</div>
+            )}
             <Section
               title="Backup versions"
               subtitle="Dated, verified copies of your records in the chosen backup folder."
@@ -834,7 +910,13 @@ export function Backups() {
                   {
                     key: "status",
                     label: "Type",
-                    render: () => <Badge>SQLite snapshot</Badge>,
+                    render: (r) => (
+                      <Badge>
+                        {r.name.endsWith(".posbak")
+                          ? "Encrypted snapshot"
+                          : "SQLite snapshot"}
+                      </Badge>
+                    ),
                   },
                 ]}
               />
@@ -880,6 +962,7 @@ export function SettingsPage() {
               ["users", "User accounts"],
               ["audit", "Audit & login history"],
               ["privacy", "Financial privacy"],
+              ["recovery", "Owner recovery"],
               ["password", "Change password"],
             ]
           : [["password", "Change password"]]
@@ -903,6 +986,8 @@ export function SettingsPage() {
         <Audit />
       ) : tab === "privacy" ? (
         <PrivacyPasswordSettings />
+      ) : tab === "recovery" ? (
+        <RecoverySettings />
       ) : (
         <Section
           title="Change your password"
