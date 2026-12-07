@@ -31,6 +31,12 @@ test("locks the desktop workspace, expires idle sessions and rejects IPC from an
       .getByRole("button", { name: "Create administrator account" })
       .click();
     await expect(
+      page.getByRole("heading", { name: "Welcome back" }),
+    ).toBeVisible();
+    await page.getByLabel("Username", { exact: true }).fill("owner");
+    await page.getByLabel("Password", { exact: true }).fill("owner-password");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(
       page.getByRole("heading", { name: "Store overview" }),
     ).toBeVisible();
     const denied = await app.evaluate(async ({ BrowserWindow }, preload) => {

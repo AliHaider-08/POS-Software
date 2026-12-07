@@ -6,7 +6,8 @@ import { randomUUID } from "node:crypto";
 import { migrateSecurity } from "./security-migration";
 import { categorySubtypeDefaults } from "../shared/subtypes";
 import { categoryBrandDefaults } from "../shared/brands";
-export const DATABASE_VERSION = 16;
+import { mergeDuplicateProducts } from "./product-merge";
+export const DATABASE_VERSION = 17;
 export const PRODUCT_FAMILY_TRIGGERS = [
   "guard_product_family_insert",
   "guard_product_family_update",
@@ -448,6 +449,15 @@ export function openDatabase(filename: string): DB {
           directory TEXT NOT NULL, filename TEXT NOT NULL, created_at TEXT NOT NULL,
           PRIMARY KEY(directory,filename));`);
         db.prepare("INSERT INTO schema_migrations(version) VALUES(16)").run();
+      })();
+    if ((current.version || 0) < 17)
+      db.transaction(() => {
+        db.exec(`CREATE TABLE IF NOT EXISTS product_aliases(
+          product_id INTEGER PRIMARY KEY REFERENCES products(id),
+          canonical_id INTEGER NOT NULL REFERENCES products(id),
+          CHECK(canonical_id < product_id));`);
+        mergeDuplicateProducts(db);
+        db.prepare("INSERT INTO schema_migrations(version) VALUES(17)").run();
       })();
     if (db.pragma("quick_check(1)", { simple: true }) !== "ok")
       throw new Error(

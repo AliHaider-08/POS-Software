@@ -8,6 +8,7 @@ import {
   Package,
   Users,
   ContactRound,
+  Layers3,
 } from "lucide-react";
 import {
   api,
@@ -36,6 +37,8 @@ import ProductFormFields from "../components/ProductFormFields";
 import { categorySubtypeDefaults } from "../../shared/subtypes";
 import { categoryBrandDefaults } from "../../shared/brands";
 import { isChickenCategory } from "../../shared/chicken";
+import { findMatchingProduct } from "../../shared/product-identity";
+import wholeChickenThumbnail from "../Images/product-whole-chicken.png";
 export function Products() {
   const { data, error, loading } = useData("catalog");
   const supplierState = useData<Row[]>("suppliers");
@@ -52,6 +55,10 @@ export function Products() {
       ?.name || "",
   );
   const barcode = String(edit?.barcode || "").trim();
+  const existingItem =
+    edit && !edit.id && data
+      ? findMatchingProduct<Row>(data.products, edit)
+      : undefined;
   const legacyChickenUnit =
     !!edit?.id &&
     isChickenCategory(
@@ -61,7 +68,10 @@ export function Products() {
   const duplicateBarcode =
     !chickenProduct && barcode
       ? data?.products.find(
-          (p: Row) => p.id !== edit?.id && p.barcode === barcode,
+          (p: Row) =>
+            p.id !== edit?.id &&
+            p.id !== existingItem?.id &&
+            p.barcode === barcode,
         )
       : undefined;
   const families: Row[] = Array.from(
@@ -75,285 +85,319 @@ export function Products() {
         )
         .map((p: Row) => [
           p.family_id,
-          { id: p.family_id, name: p.family_name, category: p.category },
+          {
+            id: p.family_id,
+            name: p.family_name,
+            category: p.category,
+            category_id: p.category_id,
+          },
         ]),
     ).values(),
   ).sort((a, b) => a.name.localeCompare(b.name));
-  const rows = (data?.products || []).filter(
-    (p: Row) =>
-      (inactive || p.active) &&
-      (!category || p.category_id === Number(category)) &&
-      (!family || p.family_id === Number(family)) &&
-      `${p.name} ${p.barcode} ${p.brand} ${p.family_name || ""} ${p.variant || ""}`
-        .toLowerCase()
-        .includes(search.toLowerCase()),
+  const selectedCategory = data?.categories.find(
+    (c: Row) => c.id === Number(category),
   );
+  const rows = (data?.products || [])
+    .filter(
+      (p: Row) =>
+        (inactive || p.active) &&
+        (!category || p.category_id === Number(category)) &&
+        (!family || p.family_id === Number(family)) &&
+        `${p.name} ${p.barcode} ${p.brand} ${p.family_name || ""} ${p.variant || ""}`
+          .toLowerCase()
+          .includes(search.toLowerCase()),
+    )
+    .sort(
+      (a: Row, b: Row) =>
+        a.category.localeCompare(b.category) || a.name.localeCompare(b.name),
+    );
   return (
     <>
-      <PageHeading
-        title="Products"
-        subtitle="Products received from suppliers appear here automatically. Manage their details, selling prices and categories."
-        actions={
-          <>
-            <button
-              className="btn primary"
-              onClick={() => useApp.getState().navigate("Purchases")}
-            >
-              <Package size={16} />
-              View purchases
-            </button>
-            <button
-              className="btn"
-              onClick={() => useApp.getState().navigate("Inventory & Expiry")}
-            >
-              <Package size={16} />
-              Receive stock
-            </button>
-            <button
-              className="btn"
-              onClick={() =>
-                perform(
-                  "products.import",
-                  undefined,
-                  "Products imported successfully",
-                ).catch(() => {})
-              }
-            >
-              <Upload size={16} />
-              Import CSV
-            </button>
-            <button
-              className="btn"
-              onClick={() =>
-                perform(
-                  "products.export",
-                  undefined,
-                  "Product CSV exported",
-                ).catch(() => {})
-              }
-            >
-              <Download size={16} />
-              Export
-            </button>
-            <button
-              className="btn"
-              onClick={() =>
-                setEdit({
-                  category_id: Number(category) || undefined,
-                  opening_request_id: crypto.randomUUID(),
-                })
-              }
-            >
-              <Plus size={17} />
-              Add product
-            </button>
-          </>
-        }
-      />
-      <div className="metric-strip">
-        <div>
-          <Package size={20} />
-          <span>
-            <small>Catalog products / subtypes</small>
-            <b>{data?.products.filter((p: Row) => p.active).length || 0}</b>
-          </span>
+      <div className="products-page">
+        <PageHeading
+          title="Products"
+          subtitle="Products received from suppliers appear here automatically. Manage their details, selling prices and categories."
+          actions={
+            <>
+              <button
+                className="btn primary"
+                onClick={() => useApp.getState().navigate("Purchases")}
+              >
+                <Package size={16} />
+                View purchases
+              </button>
+              <button
+                className="btn"
+                onClick={() => useApp.getState().navigate("Inventory & Expiry")}
+              >
+                <Package size={16} />
+                Receive stock
+              </button>
+              <button
+                className="btn"
+                onClick={() =>
+                  perform(
+                    "products.import",
+                    undefined,
+                    "Products imported successfully",
+                  ).catch(() => {})
+                }
+              >
+                <Upload size={16} />
+                Import CSV
+              </button>
+              <button
+                className="btn"
+                onClick={() =>
+                  perform(
+                    "products.export",
+                    undefined,
+                    "Product CSV exported",
+                  ).catch(() => {})
+                }
+              >
+                <Download size={16} />
+                Export
+              </button>
+              <button
+                className="btn"
+                onClick={() =>
+                  setEdit({
+                    category_id:
+                      Number(category) ||
+                      families.find((group) => group.id === Number(family))
+                        ?.category_id,
+                    opening_request_id: crypto.randomUUID(),
+                  })
+                }
+              >
+                <Plus size={17} />
+                Add product
+              </button>
+            </>
+          }
+        />
+        <div className="metric-strip">
+          <div>
+            <span className="products-metric-icon">
+              <Package size={29} aria-hidden="true" />
+            </span>
+            <span>
+              <small>Catalog products</small>
+              <b>{data?.products.filter((p: Row) => p.active).length || 0}</b>
+            </span>
+          </div>
+          <div>
+            <span className="products-metric-icon">
+              <Barcode size={29} aria-hidden="true" />
+            </span>
+            <span>
+              <small>With barcodes</small>
+              <b>
+                {data?.products.filter((p: Row) => p.barcode && p.active)
+                  .length || 0}
+              </b>
+            </span>
+          </div>
+          <div>
+            <span className="products-metric-icon">
+              <Layers3 size={29} aria-hidden="true" />
+            </span>
+            <span>
+              <small>Product groups in this view</small>
+              <b title="Products with sizes or types">{families.length}</b>
+            </span>
+          </div>
         </div>
-        <div>
-          <Barcode size={20} />
-          <span>
-            <small>With barcodes</small>
-            <b>
-              {data?.products.filter((p: Row) => p.barcode && p.active)
-                .length || 0}
-            </b>
-          </span>
-        </div>
-        <div>
-          <span>
-            <small>Product groups in this view</small>
-            <b>{families.length} products with sizes or types</b>
-          </span>
-        </div>
-      </div>
-      <State loading={loading} error={error}>
-        <Section
-          title="Product catalog"
-          subtitle={`${rows.length} products / subtypes`}
-        >
-          <div className="toolbar">
-            <SearchBox
-              value={search}
-              onChange={setSearch}
-              placeholder="Search product, subtype, barcode, or company / brand…"
-            />
-            <select
-              aria-label="Filter category"
-              value={category}
-              onChange={(e) => {
-                setCategory(e.target.value);
-                setFamily("");
-              }}
-            >
-              <option value="">All categories</option>
-              {data?.categories.map((c: Row) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Filter product"
-              value={family}
-              onChange={(event) => setFamily(event.target.value)}
-            >
-              <option value="">All products / subtypes</option>
-              {families.map((group) => (
-                <option key={group.id} value={group.id}>
-                  {group.name}
-                  {!category ? ` · ${group.category}` : ""}
-                </option>
-              ))}
-            </select>
-            <label className="inline-check">
-              <input
-                type="checkbox"
-                checked={inactive}
+        <State loading={loading} error={error}>
+          <Section
+            title="Product catalog"
+            icon={<Package size={33} aria-hidden="true" />}
+            subtitle={`${selectedCategory ? `${selectedCategory.name} · ` : ""}${rows.length} products / subtypes`}
+          >
+            <div className="toolbar">
+              <SearchBox
+                value={search}
+                onChange={setSearch}
+                placeholder="Search product, subtype, barcode, or company / brand…"
+              />
+              <select
+                aria-label="Filter category"
+                value={category}
                 onChange={(e) => {
-                  setInactive(e.target.checked);
+                  setCategory(e.target.value);
                   setFamily("");
                 }}
-              />
-              Show inactive
-            </label>
-          </div>
-          <Table
-            rows={rows}
-            empty="Add your first product"
-            columns={[
-              {
-                key: "name",
-                label: "Product",
-                render: (p) => (
-                  <div className="product-cell">
-                    <span className="product-avatar">
-                      <Package size={20} />
-                    </span>
-                    <span>
-                      <b>{p.name}</b>
-                      <small>{p.barcode || "No barcode"}</small>
-                    </span>
-                  </div>
-                ),
-              },
-              { key: "category", label: "Category" },
-              ...(!isChickenCategory(
-                data?.categories.find((c: Row) => c.id === Number(category))
-                  ?.name || "",
-              )
-                ? [
-                    {
-                      key: "brand",
-                      label: "Company / brand",
-                      render: (p: Row) => p.brand || "—",
-                    },
-                  ]
-                : []),
-              {
-                key: "selling_price",
-                label: "Selling price",
-                render: (p) => money(p.selling_price),
-              },
-              {
-                key: "stock",
-                label: "Available",
-                render: (p) => (
-                  <span>
-                    {qty(p.sellable_stock)}{" "}
-                    <small className="muted">{p.unit}</small>
-                  </span>
-                ),
-              },
-              {
-                key: "next_expiry",
-                label: "Next expiry",
-                render: (p) =>
-                  p.next_expiry ? (
-                    <span
-                      className={p.next_expiry < day() ? "danger-text" : ""}
-                    >
-                      {displayDate(p.next_expiry, preferences)}
-                    </span>
-                  ) : (
-                    "—"
+              >
+                <option value="">All categories</option>
+                {data?.categories.map((c: Row) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Filter product"
+                value={family}
+                onChange={(event) => setFamily(event.target.value)}
+              >
+                <option value="">All products / subtypes</option>
+                {families.map((group) => (
+                  <option key={group.id} value={group.id}>
+                    {group.name}
+                    {!category ? ` · ${group.category}` : ""}
+                  </option>
+                ))}
+              </select>
+              <label className="inline-check">
+                <input
+                  type="checkbox"
+                  checked={inactive}
+                  onChange={(e) => {
+                    setInactive(e.target.checked);
+                    setFamily("");
+                  }}
+                />
+                Show inactive
+              </label>
+            </div>
+            <Table
+              rows={rows}
+              empty="Add your first product"
+              columns={[
+                {
+                  key: "name",
+                  label: "Product / Category",
+                  render: (p) => (
+                    <div className="product-cell">
+                      <span className="product-avatar">
+                        {isChickenCategory(p.category) &&
+                        String(p.name).trim().toLowerCase() ===
+                          "whole chicken" ? (
+                          <img src={wholeChickenThumbnail} alt="" />
+                        ) : (
+                          <Package size={31} aria-hidden="true" />
+                        )}
+                      </span>
+                      <span className="products-product-copy">
+                        <b>{p.name}</b>
+                        <small className="products-category">
+                          Category: {p.category}
+                        </small>
+                        <small>{p.barcode || "No barcode"}</small>
+                      </span>
+                    </div>
                   ),
-              },
-              {
-                key: "status",
-                label: "Status",
-                render: (p) => (
-                  <Badge
-                    tone={
-                      !p.active
-                        ? "neutral"
+                },
+                ...(!isChickenCategory(
+                  data?.categories.find((c: Row) => c.id === Number(category))
+                    ?.name || "",
+                )
+                  ? [
+                      {
+                        key: "brand",
+                        label: "Company / brand",
+                        render: (p: Row) => p.brand || "—",
+                      },
+                    ]
+                  : []),
+                {
+                  key: "selling_price",
+                  label: "Selling price",
+                  render: (p) => (
+                    <strong className="products-price">
+                      {money(p.selling_price)}
+                    </strong>
+                  ),
+                },
+                {
+                  key: "stock",
+                  label: "Stock",
+                  render: (p) => (
+                    <span className="products-stock">
+                      <span>
+                        <b>{qty(p.sellable_stock)}</b> {p.unit}
+                      </span>
+                      {p.next_expiry && (
+                        <small
+                          className={
+                            p.next_expiry < day() ? "danger-text" : "muted"
+                          }
+                        >
+                          Next expiry: {displayDate(p.next_expiry, preferences)}
+                        </small>
+                      )}
+                    </span>
+                  ),
+                },
+                {
+                  key: "status",
+                  label: "Status",
+                  render: (p) => (
+                    <Badge
+                      tone={
+                        !p.active
+                          ? "neutral"
+                          : p.sellable_stock <= p.min_stock
+                            ? "amber"
+                            : "green"
+                      }
+                    >
+                      {!p.active
+                        ? "Inactive"
                         : p.sellable_stock <= p.min_stock
-                          ? "amber"
-                          : "green"
-                    }
-                  >
-                    {!p.active
-                      ? "Inactive"
-                      : p.sellable_stock <= p.min_stock
-                        ? "Low stock"
-                        : "In stock"}
-                  </Badge>
-                ),
-              },
-              {
-                key: "actions",
-                label: "Actions",
-                render: (p) => (
-                  <div className="row-actions">
-                    {!isChickenCategory(p.category) && (
+                          ? "Low stock"
+                          : "In stock"}
+                    </Badge>
+                  ),
+                },
+                {
+                  key: "actions",
+                  label: "Actions",
+                  render: (p) => (
+                    <div className="row-actions">
                       <button
                         className="icon-btn"
-                        title={`Add subtype to ${p.family_name || p.name}`}
-                        onClick={() =>
-                          setEdit({
-                            name: p.family_name || p.name,
-                            family_name: p.family_name || p.name,
-                            category_id: p.category_id,
-                            brand: p.brand,
-                            unit_id: p.unit_id,
-                            expiry_tracking: !!p.expiry_tracking,
-                            adding_variant: true,
-                            opening_request_id: crypto.randomUUID(),
-                          })
-                        }
+                        title={`Edit ${p.name}`}
+                        onClick={() => setEdit(p)}
                       >
-                        <Plus size={17} />
+                        <Pencil size={19} />
                       </button>
-                    )}
-                    <button
-                      className="icon-btn"
-                      title="Print barcode labels"
-                      onClick={() => setLabel(p)}
-                    >
-                      <Barcode size={18} />
-                    </button>
-                    <button
-                      className="icon-btn"
-                      title={`Edit ${p.name}`}
-                      onClick={() => setEdit(p)}
-                    >
-                      <Pencil size={17} />
-                    </button>
-                  </div>
-                ),
-              },
-            ]}
-          />
-        </Section>
-      </State>
+                      <button
+                        className="icon-btn"
+                        title="Print barcode labels"
+                        onClick={() => setLabel(p)}
+                      >
+                        <Barcode size={20} />
+                      </button>
+                      {!isChickenCategory(p.category) && (
+                        <button
+                          className="icon-btn"
+                          title={`Add subtype to ${p.family_name || p.name}`}
+                          onClick={() =>
+                            setEdit({
+                              name: p.family_name || p.name,
+                              family_name: p.family_name || p.name,
+                              category_id: p.category_id,
+                              brand: p.brand,
+                              unit_id: p.unit_id,
+                              expiry_tracking: !!p.expiry_tracking,
+                              adding_variant: true,
+                              opening_request_id: crypto.randomUUID(),
+                            })
+                          }
+                        >
+                          <Plus size={17} />
+                        </button>
+                      )}
+                    </div>
+                  ),
+                },
+              ]}
+            />
+          </Section>
+        </State>
+      </div>
       {edit && data && (
         <Modal
           title={
@@ -469,6 +513,12 @@ export function Products() {
                     ? "Product and opening stock saved"
                     : "Product saved",
                 );
+              if (!edit.id) {
+                setCategory(String(product.category_id));
+                setFamily("");
+                setSearch("");
+                if (!product.active) setInactive(true);
+              }
               setEdit(null);
             }}
           >

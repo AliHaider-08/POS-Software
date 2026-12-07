@@ -22,6 +22,7 @@ import {
   isHouseholdCategory,
 } from "../../shared/household";
 import { productVariant, productVariantSelection } from "../../shared/variants";
+import { findMatchingProduct } from "../../shared/product-identity";
 import {
   getCategoryProductSuggestions,
   getProductSizeSuggestions,
@@ -158,6 +159,16 @@ export default function ProductFormFields({
     if (input.name === "purchase_price") setPurchasePrice(input.value);
   }
   const productName = edit.family_name || edit.name || "";
+  const existingItem = !edit.id
+    ? findMatchingProduct<Row>(data.products, { ...edit, name: productName })
+    : undefined;
+  const effectiveSellingPrice = existingItem
+    ? String(existingItem.selling_price / 100)
+    : sellingPrice;
+  useEffect(() => {
+    if (existingItem?.expiry_tracking && !edit.expiry_tracking)
+      onChange({ ...edit, expiry_tracking: true });
+  }, [existingItem?.id]);
   const brandNames = unique(
     category?.brand_suggestions ??
       data.products.map((product: Row) => product.brand || ""),
@@ -375,9 +386,9 @@ export default function ProductFormFields({
     {
       label: "Selling price",
       complete:
-        sellingPrice !== "" &&
-        Number.isFinite(Number(sellingPrice)) &&
-        Number(sellingPrice) >= 0,
+        effectiveSellingPrice !== "" &&
+        Number.isFinite(Number(effectiveSellingPrice)) &&
+        Number(effectiveSellingPrice) >= 0,
     },
   ];
   return (
@@ -441,6 +452,20 @@ export default function ProductFormFields({
               </div>
             </div>
             <div className="form-grid">
+              {existingItem && (
+                <div
+                  className="info-banner span-2"
+                  role="status"
+                  aria-label="Existing product stock"
+                >
+                  <span>
+                    <b>{existingItem.name}</b> already exists. This quantity
+                    will be added to its existing stock. The selling price stays{" "}
+                    {money(existingItem.selling_price)}. Use Edit product to
+                    change that price.
+                  </span>
+                </div>
+              )}
               <label className="field">
                 <span>
                   Category <b>*</b>
@@ -1128,20 +1153,29 @@ export default function ProductFormFields({
                   }
                 />
               )}
-              <Field
-                name="selling_price"
-                label="Selling price (PKR)"
-                type="number"
-                step="0.01"
-                min="0"
-                required
-                value={(edit.selling_price || 0) / 100}
-                help={
-                  selectedUnit
-                    ? `Price per ${unitBasis(selectedUnit)}. Quantity × this rate calculates the bill.`
-                    : "Price per selling unit."
-                }
-              />
+              <label className="field">
+                <span>
+                  Selling price (PKR) <b>*</b>
+                </span>
+                <input
+                  name="selling_price"
+                  aria-label="Selling price (PKR)"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  required
+                  value={effectiveSellingPrice}
+                  readOnly={!!existingItem}
+                  onChange={(event) => setSellingPrice(event.target.value)}
+                />
+                <small>
+                  {existingItem
+                    ? "Uses the existing item's selling price. Change it through Edit product."
+                    : selectedUnit
+                      ? `Price per ${unitBasis(selectedUnit)}. Quantity × this rate calculates the bill.`
+                      : "Price per selling unit."}
+                </small>
+              </label>
               {!chickenOpening && openingQuantityField}
               {!chickenCategory && (
                 <label className="field checkbox">
@@ -1279,7 +1313,9 @@ export default function ProductFormFields({
             )}
             <div>
               <dt>Selling price</dt>
-              <dd>{money(Math.round(Number(sellingPrice || 0) * 100))}</dd>
+              <dd>
+                {money(Math.round(Number(effectiveSellingPrice || 0) * 100))}
+              </dd>
             </div>
             {chickenOpening && (
               <div>

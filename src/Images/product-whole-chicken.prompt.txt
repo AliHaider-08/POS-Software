@@ -1,0 +1,4 @@
+Generated with the built-in ImageGen tool for the Products page.
+Asset: product-whole-chicken.png (transparent background).
+
+Use case: product-mockup. Asset type: small illustrative product thumbnail for a supermarket product catalog. A clean photorealistic studio product photograph of one fresh raw whole chicken, uncooked with pale natural pink skin, neatly trussed and placed breast-up on a small light wooden cutting board with a few green parsley leaves beside it. Three-quarter view, soft even lighting, appetizing grocery catalog presentation, natural proportions. Entire board and chicken centered fully inside a square composition with a little margin. This will be displayed as a 76px thumbnail and should read clearly at that size. Genuinely transparent background with alpha, subtle contact shadow under board, no colored backdrop. No hands, no packaging, no brand, no text, no label, no watermark, no border, no extra objects.

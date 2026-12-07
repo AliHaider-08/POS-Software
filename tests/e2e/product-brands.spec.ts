@@ -137,6 +137,8 @@ test("company or brand is hidden for Chicken and saved for other categories", as
     const search = page.getByPlaceholder(
       "Search product, subtype, barcode, or company / brand…",
     );
+    // Saving a new item keeps its category selected; search across both categories here.
+    await page.getByLabel("Filter category", { exact: true }).selectOption("");
     await search.fill("Lux");
     await expect(
       page.getByRole("row").filter({ hasText: "SOAP-LUX" }),

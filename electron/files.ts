@@ -84,6 +84,7 @@ export function validateBackup(filename: string) {
         )
         .all() as Row[];
       for (const { name } of tables) {
+        if (migration.version < 17 && name === "product_aliases") continue;
         if (
           migration.version < 16 &&
           [

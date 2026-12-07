@@ -15,6 +15,7 @@ import {
   useApp,
 } from "../lib";
 import ProductFormFields from "./ProductFormFields";
+import { findMatchingProduct } from "../../shared/product-identity";
 
 export default function StockReceiptForm({
   catalog,
@@ -54,9 +55,13 @@ export default function StockReceiptForm({
       ?.name || "",
   );
   const draftBarcode = draftChicken ? "" : String(draft?.barcode || "").trim();
+  const existingItem = draft
+    ? findMatchingProduct<Row>(catalog.products, draft)
+    : undefined;
   const duplicateBarcode = draftBarcode
     ? catalog.products.find(
-        (product: Row) => product.barcode === draftBarcode,
+        (product: Row) =>
+          product.id !== existingItem?.id && product.barcode === draftBarcode,
       ) ||
       lines.find(
         (line, index) =>
@@ -148,17 +153,20 @@ export default function StockReceiptForm({
               active: f.has("active"),
             };
             const line = {
-              product,
-              name: product.variant
-                ? `${product.name} · ${product.variant}`
-                : product.name,
+              ...(existingItem ? { product_id: existingItem.id } : { product }),
+              name:
+                existingItem?.name ||
+                (product.variant
+                  ? `${product.name} · ${product.variant}`
+                  : product.name),
               quantity,
               unit_cost: product.purchase_price,
               unit: catalog.units.find(
                 (unit: Row) => unit.id === product.unit_id,
               )?.name,
               chicken: draftChicken,
-              expiry_tracking: product.expiry_tracking,
+              expiry_tracking:
+                !!existingItem?.expiry_tracking || product.expiry_tracking,
               expiry_date: draftChicken
                 ? ""
                 : String(f.get("expiry_date") || ""),

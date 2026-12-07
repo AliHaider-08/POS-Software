@@ -63,6 +63,12 @@ test("desktop first run, real catalog, barcode sale, returns, persistence, offli
     .getByRole("button", { name: "Create administrator account" })
     .click();
   await expect(
+    page.getByRole("heading", { name: "Welcome back" }),
+  ).toBeVisible();
+  await page.getByLabel("Username", { exact: true }).fill("owner");
+  await page.getByLabel("Password", { exact: true }).fill("owner-password-123");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(
     page.getByRole("heading", { name: "Store overview" }),
   ).toBeVisible();
   const clock = page.locator(".digital-clock time");

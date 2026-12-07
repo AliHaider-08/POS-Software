@@ -13,6 +13,10 @@ import {
   Clock3,
   ChevronRight,
   ShoppingBasket,
+  ChartNoAxesCombined,
+  Bell,
+  ArrowRight,
+  ChevronDown,
 } from "lucide-react";
 import {
   AreaChart,
@@ -27,7 +31,6 @@ import {
   Badge,
   Empty,
   money,
-  PageHeading,
   qty,
   Section,
   State,
@@ -38,6 +41,7 @@ import {
 import type { Row } from "../../shared/types";
 import { useState } from "react";
 import PrivateFinances from "../components/PrivateFinances";
+import dashboardCart from "../Images/dashboard-cart.png";
 export default function Dashboard() {
   const { data: d, error, loading } = useData("dashboard");
   const { user, navigate } = useApp();
@@ -45,12 +49,27 @@ export default function Dashboard() {
   const [financeOpen, setFinanceOpen] = useState(false);
   const chart = d ? (monthly ? d.monthly : d.chart) : [];
   return (
-    <>
-      <PageHeading
-        title="Store overview"
-        subtitle={`Welcome back, ${user?.name.split(" ")[0]}. Here’s what’s happening at your store today.`}
-        actions={
-          <>
+    <div className="dashboard-redesign">
+      <h1 className="dashboard-page-title">Store overview</h1>
+      <section className="dashboard-welcome" aria-label="Welcome to your store">
+        <svg
+          className="dashboard-welcome-waves"
+          viewBox="0 0 1200 240"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <path d="M300 240C600 110 810 180 980 0H1200V240Z" fill="#f8cfe0" />
+          <path d="M520 240C710 25 820 265 1120 0H1200V240Z" fill="#be1850" />
+          <path d="M580 240C740 65 860 300 1200 0V240Z" fill="#850329" />
+          <path d="M670 240C880 110 930 290 1200 100V240Z" fill="#a90840" />
+        </svg>
+        <div className="dashboard-welcome-copy">
+          <p className="dashboard-greeting">Welcome back,</p>
+          <h2>
+            {user?.name.split(" ")[0]}! <span aria-hidden="true">👋</span>
+          </h2>
+          <p>Here’s what’s happening at your store today.</p>
+          <div className="dashboard-welcome-actions">
             <span className="date-chip">
               <CalendarDays size={17} />
               {new Date().toLocaleDateString("en-PK", {
@@ -66,23 +85,22 @@ export default function Dashboard() {
               <Plus size={18} />
               New sale
             </button>
-          </>
-        }
-      />
+          </div>
+        </div>
+        <img className="dashboard-welcome-cart" src={dashboardCart} alt="" />
+      </section>
       <State loading={loading} error={error}>
         {d && (
           <>
-            <div className="overview-label">
-              TODAY AT A GLANCE <span>Live from your local records</span>
-            </div>
-            <div className="stats-grid">
+            <div className="stats-grid dashboard-stats">
               {[
                 {
                   label: "Total sales",
                   value: money(d.sales),
-                  detail: `${d.sale_count} completed transactions`,
+                  detail: `${d.sale_count} ${d.sale_count === 1 ? "sale" : "sales"} today`,
                   icon: ShoppingCart,
                   color: "maroon",
+                  page: "Sales History",
                 },
                 {
                   label: "Total purchases",
@@ -90,17 +108,25 @@ export default function Dashboard() {
                   detail: "Stock received today",
                   icon: Truck,
                   color: "blue",
+                  page: "Purchases",
                 },
               ].map((v) => (
-                <section className="stat-card" key={v.label}>
-                  <div>
+                <section className="stat-card dashboard-stat" key={v.label}>
+                  <span className={`stat-icon ${v.color}`}>
+                    <v.icon size={33} aria-hidden="true" />
+                  </span>
+                  <div className="dashboard-stat-copy">
                     <span>{v.label}</span>
-                    <span className={`stat-icon ${v.color}`}>
-                      <v.icon size={20} />
-                    </span>
+                    <h2>{v.value}</h2>
+                    <p>{v.detail}</p>
                   </div>
-                  <h2>{v.value}</h2>
-                  <p>{v.detail}</p>
+                  <button
+                    className="dashboard-stat-link"
+                    aria-label={`View ${v.page.toLowerCase()}`}
+                    onClick={() => navigate(v.page)}
+                  >
+                    <ChevronRight size={20} aria-hidden="true" />
+                  </button>
                 </section>
               ))}
               <PrivateFinances
@@ -146,6 +172,7 @@ export default function Dashboard() {
             <div className="dashboard-main-grid">
               <Section
                 title="Sales overview"
+                icon={<ChartNoAxesCombined size={27} aria-hidden="true" />}
                 subtitle={
                   monthly
                     ? "Monthly net sales across the last 12 months"
@@ -158,18 +185,21 @@ export default function Dashboard() {
                       onClick={() => setMonthly(!monthly)}
                     >
                       {monthly ? "Show daily" : "Show monthly"}
+                      <ChevronDown size={17} aria-hidden="true" />
                     </button>
-                    <i />
-                    Sales revenue
                   </span>
                 }
               >
-                <div className="chart-summary">
-                  <strong>
-                    {money(chart.reduce((s: number, r: Row) => s + r.sales, 0))}
-                  </strong>
-                  <span>{monthly ? "Last 12 months" : "Last 30 days"}</span>
-                </div>
+                {chart.length > 0 && (
+                  <div className="chart-summary">
+                    <strong>
+                      {money(
+                        chart.reduce((s: number, r: Row) => s + r.sales, 0),
+                      )}
+                    </strong>
+                    <span>{monthly ? "Last 12 months" : "Last 30 days"}</span>
+                  </div>
+                )}
                 <div className="sales-chart">
                   {chart.length ? (
                     <ResponsiveContainer width="100%" height="100%">
@@ -226,22 +256,34 @@ export default function Dashboard() {
                       </AreaChart>
                     </ResponsiveContainer>
                   ) : (
-                    <Empty
-                      title="Your sales story starts here"
-                      detail="Complete a sale to see your daily sales trend."
-                    />
+                    <div className="dashboard-chart-empty">
+                      <ChartNoAxesCombined
+                        size={76}
+                        strokeWidth={2.8}
+                        aria-hidden="true"
+                      />
+                      <h3>No sales data yet</h3>
+                      <p>Start making sales to see your report here.</p>
+                    </div>
                   )}
                 </div>
               </Section>
               <Section
                 title="Inventory attention"
+                icon={<Package size={27} aria-hidden="true" />}
                 subtitle="Keep your shelves in good shape"
                 actions={
                   <span className="alert-icon">
-                    <AlertTriangle size={19} />
+                    <Bell size={25} aria-hidden="true" />
                   </span>
                 }
               >
+                <div className="dashboard-attention-intro">
+                  <span>
+                    <AlertTriangle size={24} aria-hidden="true" />
+                  </span>
+                  <strong>Keep your shelves in good shape</strong>
+                </div>
                 <div className="attention-list">
                   {[
                     {
@@ -287,6 +329,12 @@ export default function Dashboard() {
                   <span>FEFO allocation is active</span>
                   <Badge tone="green">Protected</Badge>
                 </div>
+                <button
+                  className="btn dashboard-products-link"
+                  onClick={() => navigate("Products")}
+                >
+                  View products <ArrowRight size={17} aria-hidden="true" />
+                </button>
               </Section>
             </div>
             <div className="mini-stats">
@@ -469,7 +517,7 @@ export default function Dashboard() {
           </>
         )}
       </State>
-    </>
+    </div>
   );
 }
 function ShieldIcon() {

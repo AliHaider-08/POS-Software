@@ -1,0 +1,910 @@
+.workspace-redesign {
+  --workspace-burgundy: #85072e;
+  --workspace-pink: #b82055;
+  grid-template-columns: 260px minmax(0, 1fr);
+}
+.workspace-redesign .sidebar {
+  width: 260px;
+  border: 0;
+  background:
+    radial-gradient(ellipse at 0 0, #a71040, transparent 65%),
+    linear-gradient(165deg, #790426, #59001c 70%, #7b092e);
+  color: #fff;
+  isolation: isolate;
+}
+.workspace-redesign .sidebar::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  bottom: -48px;
+  left: -55px;
+  width: 115%;
+  height: 95px;
+  transform: rotate(17deg);
+  border-radius: 50% 60% 0 0;
+  background: linear-gradient(100deg, #d83370, #a70c42);
+  pointer-events: none;
+}
+.workspace-redesign .sidebar-brand {
+  flex-shrink: 0;
+  padding: 27px 24px 23px;
+  margin: 0 23px 14px;
+  border-bottom: 1px solid #f9b9d04a;
+  text-align: center;
+}
+.workspace-redesign .sidebar-brand .brand {
+  padding: 0;
+  color: #fff;
+}
+.workspace-redesign .sidebar-brand .brand-identity {
+  gap: 12px;
+  color: #fff;
+  font-size: 25px;
+  line-height: 1.12;
+  letter-spacing: -0.5px;
+}
+.workspace-redesign .sidebar-brand .brand-identity > svg {
+  width: 61px;
+  height: 61px;
+  stroke-width: 1.8;
+}
+.workspace-redesign .sidebar-brand .brand-logo {
+  max-height: 130px;
+  width: 100%;
+  padding: 8px;
+  border-radius: 13px;
+  background: #fff;
+}
+.workspace-redesign .sidebar-brand > p {
+  margin-top: 14px;
+  color: #ffe7ef;
+  font-size: 13px;
+  font-style: italic;
+  line-height: 1.5;
+}
+.workspace-redesign .sidebar nav {
+  padding: 0 13px 15px;
+  scrollbar-width: thin;
+  scrollbar-color: #e891ae60 transparent;
+}
+.workspace-redesign .nav-group {
+  margin: 0;
+}
+.workspace-redesign .nav-group + .nav-group {
+  margin-top: 7px;
+}
+.workspace-redesign .nav-group h4 {
+  display: none;
+}
+.workspace-redesign .sidebar .nav-group button {
+  min-height: 52px;
+  padding: 12px 15px;
+  margin: 3px 0;
+  gap: 17px;
+  border-radius: 14px;
+  color: #ffedf3;
+  font-size: 15px;
+  font-weight: 450;
+}
+.workspace-redesign .nav-group button > svg:first-child {
+  width: 26px;
+  height: 26px;
+  stroke-width: 1.7;
+}
+.workspace-redesign .nav-group button:hover {
+  background: #ffffff13;
+  color: #fff;
+}
+.workspace-redesign .nav-group button.active {
+  background: linear-gradient(110deg, #ba2157, #aa2c59);
+  box-shadow:
+    0 4px 9px #33001330,
+    inset 0 1px 0 #ffffff16;
+  color: #fff;
+}
+.workspace-redesign .nav-chevron {
+  width: 13px;
+  opacity: 0.7;
+}
+.workspace-redesign .sidebar-bottom {
+  flex-shrink: 0;
+  margin: 0 23px;
+  padding: 13px 0 20px;
+  border-color: #f9b9d04a;
+}
+.workspace-redesign .local-data {
+  padding: 0 5px 10px;
+  gap: 8px;
+  color: #f3c7d6;
+}
+.workspace-redesign .local-data b {
+  color: #ffe4ee;
+  font-size: 10px;
+}
+.workspace-redesign .local-data small {
+  color: #e6b1c4;
+  font-size: 9px;
+}
+.workspace-redesign .profile {
+  border: 0;
+  padding: 8px 3px;
+  color: #fff;
+}
+.workspace-redesign .profile:hover {
+  background: #ffffff0a;
+}
+.workspace-redesign .profile .avatar {
+  width: 39px;
+  height: 39px;
+  border-radius: 50%;
+  background: #ffe5ee;
+  color: #a31a48;
+  font-size: 14px;
+}
+.workspace-redesign .profile b {
+  font-size: 14px;
+}
+.workspace-redesign .profile small,
+.workspace-redesign .profile > svg {
+  color: #efd1dc;
+}
+.workspace-redesign .main {
+  background: #fff9fc;
+}
+.workspace-redesign .topbar {
+  height: 82px;
+  flex-shrink: 0;
+  gap: 14px;
+  padding-inline: 28px;
+  border-bottom: 1px solid #f3e3ec;
+  background: #fffdfef5;
+  box-shadow: 0 3px 14px #6f0e2e06;
+}
+.workspace-redesign .breadcrumbs {
+  gap: 14px;
+  font-size: 15px;
+}
+.workspace-redesign .breadcrumbs b {
+  color: #35212e;
+  font-weight: 550;
+}
+.workspace-redesign .breadcrumbs > svg,
+.workspace-redesign .topbar .icon-btn {
+  color: #8c1138;
+}
+.workspace-redesign .topbar .icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+}
+.workspace-redesign .topbar .icon-btn:hover {
+  background: #f9e8ef;
+}
+.workspace-redesign .topbar .icon-btn > svg {
+  width: 23px;
+  height: 23px;
+}
+.workspace-redesign .topbar-right {
+  gap: 17px;
+}
+.workspace-redesign .offline {
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 24px;
+  background: #eaf5e9;
+  color: #21832a;
+  font-size: 12px;
+  gap: 9px;
+}
+.workspace-redesign .offline .status-dot {
+  width: 9px;
+  height: 9px;
+  background: #239a2c;
+}
+.workspace-redesign .digital-clock {
+  padding: 0 18px;
+  border: 0;
+  border-inline: 1px solid #d3a5b9;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  gap: 12px;
+}
+.workspace-redesign .clock-icon {
+  width: 43px;
+  height: 43px;
+  border-radius: 50%;
+  background: #fceef4;
+  color: #8e1039;
+}
+.workspace-redesign .clock-icon > svg {
+  width: 27px;
+  height: 27px;
+}
+.workspace-redesign .clock-face {
+  color: #800b30;
+  font-size: 23px;
+  font-weight: 700;
+}
+.workspace-redesign .clock-second {
+  color: inherit;
+}
+.workspace-redesign .clock-date {
+  color: #85123b;
+  font-size: 11px;
+}
+.workspace-redesign .page-content {
+  padding: 25px;
+}
+.workspace-redesign .app-footer {
+  border-color: #f2dfe8;
+  background: transparent;
+}
+.workspace-redesign.collapsed {
+  grid-template-columns: 78px minmax(0, 1fr);
+}
+.workspace-redesign.collapsed .sidebar {
+  width: 78px;
+}
+.workspace-redesign.collapsed .sidebar-brand {
+  padding: 23px 0;
+  margin: 0 10px 12px;
+}
+.workspace-redesign.collapsed .sidebar-brand .brand-identity > svg {
+  width: 39px;
+  height: 39px;
+}
+.workspace-redesign.collapsed .sidebar-brand .brand-identity > strong,
+.workspace-redesign.collapsed .sidebar-brand > p {
+  display: none;
+}
+.workspace-redesign.collapsed .sidebar-brand .brand-logo {
+  padding: 3px;
+}
+.workspace-redesign.collapsed .sidebar nav {
+  padding-inline: 10px;
+}
+.workspace-redesign.collapsed .nav-group button {
+  padding: 12px;
+}
+.workspace-redesign.collapsed .sidebar-bottom {
+  margin: 0 10px;
+}
+.workspace-redesign .main:has(.dashboard-redesign) {
+  background:
+    radial-gradient(ellipse at 100% 60%, #fbe7f0, transparent 70%), #fff8fb;
+}
+.dashboard-page-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.dashboard-welcome {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: 235px;
+  margin-bottom: 24px;
+  border: 1px solid #f3dce7;
+  border-radius: 20px;
+  background: linear-gradient(110deg, #fffcfe, #fce7f0);
+  box-shadow: 0 3px 9px #7611370b;
+}
+.dashboard-welcome-waves {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.dashboard-welcome-copy {
+  position: relative;
+  z-index: 1;
+  max-width: 72%;
+  padding: 25px 44px 24px;
+}
+.dashboard-welcome .dashboard-greeting {
+  margin: 0;
+  color: #22131c;
+  font-size: clamp(25px, 2.7vw, 40px);
+  font-weight: 550;
+  letter-spacing: -1px;
+  line-height: 1.18;
+}
+.dashboard-welcome h2 {
+  margin: 0 0 7px;
+  color: #890930;
+  font-size: clamp(42px, 4.5vw, 65px);
+  font-weight: 750;
+  line-height: 1.1;
+  letter-spacing: -2px;
+  overflow-wrap: anywhere;
+}
+.dashboard-welcome h2 > span {
+  display: inline-block;
+  margin-left: 9px;
+  font-size: 0.75em;
+  vertical-align: 7%;
+}
+.dashboard-welcome-copy > p:last-of-type {
+  color: #695463;
+  font-size: clamp(14px, 1.4vw, 19px);
+  line-height: 1.5;
+}
+.dashboard-welcome-actions {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  margin-top: 17px;
+}
+.dashboard-welcome-actions .date-chip {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: #8b3555;
+  font-size: 11px;
+}
+.dashboard-welcome-actions .btn {
+  min-height: 31px;
+  padding: 7px 12px;
+  border-radius: 20px;
+  background: #8d0b35;
+  font-size: 11px;
+}
+.dashboard-welcome-cart {
+  position: absolute;
+  right: 3%;
+  bottom: 0;
+  width: 28%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.dashboard-redesign .dashboard-stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 22px;
+  margin-bottom: 24px;
+}
+.dashboard-redesign .dashboard-stat,
+.dashboard-redesign .finance-entry {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+  min-height: 164px;
+  padding: 25px 23px 30px;
+  border: 1px solid #f0dfe8;
+  border-radius: 20px;
+  background: #fff !important;
+  box-shadow: 0 3px 8px #7010360a;
+}
+.dashboard-redesign .dashboard-stat::after,
+.dashboard-redesign .finance-entry::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: auto -9% -23px -9%;
+  height: 44px;
+  border-radius: 42% 70% 0 0;
+  background: linear-gradient(100deg, #fde3ee, #f9cfe0);
+  box-shadow: 24px -5px 0 #fcebf3;
+  transform: rotate(-3deg);
+  pointer-events: none;
+}
+.dashboard-redesign .dashboard-stat .stat-icon,
+.dashboard-redesign .finance-entry-icon {
+  flex: 0 0 70px;
+  width: 70px;
+  height: 70px;
+  border: 0;
+  border-radius: 50%;
+  background: linear-gradient(140deg, #990839, #790326);
+  color: #fff;
+}
+.dashboard-redesign .dashboard-stat-copy {
+  display: block;
+  min-width: 0;
+  padding-top: 5px;
+}
+.dashboard-redesign .dashboard-stat .dashboard-stat-copy > span {
+  color: #36202d;
+  font-size: 16px;
+  font-weight: 600;
+}
+.dashboard-redesign .dashboard-stat h2 {
+  margin-top: 7px;
+  color: #23121b;
+  font-size: clamp(20px, 1.85vw, 30px);
+  font-weight: 750;
+  line-height: 1.2;
+  letter-spacing: -0.7px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.dashboard-redesign .dashboard-stat p {
+  margin-top: 11px;
+  color: #624353;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.dashboard-redesign .dashboard-stat-link {
+  position: absolute;
+  top: 18px;
+  right: 13px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: #fbe0ec;
+  color: #8e0a35;
+}
+.dashboard-stat-link:hover {
+  background: #f3c3d8;
+}
+.dashboard-redesign .finance-entry {
+  grid-column: auto;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 10px 17px;
+  padding-right: 19px;
+}
+.dashboard-redesign .finance-entry:hover {
+  border-color: #d69ab2;
+}
+.dashboard-redesign .finance-entry-icon > svg {
+  width: 31px;
+  height: 31px;
+}
+.dashboard-redesign .finance-entry-copy {
+  flex: 1;
+  gap: 5px;
+  padding-top: 5px;
+}
+.dashboard-redesign .finance-entry-label {
+  font-size: 8px;
+  letter-spacing: 0.9px;
+  color: #9e6781;
+}
+.dashboard-redesign .finance-entry-copy strong {
+  font-size: clamp(18px, 1.55vw, 25px);
+  line-height: 1.2;
+  letter-spacing: -0.5px;
+  color: #391827;
+}
+.dashboard-redesign .finance-entry-copy small {
+  color: #836375;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.dashboard-redesign .finance-entry-action {
+  width: 100%;
+  max-width: none;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  margin-left: 87px;
+  color: #8d3b5d;
+  font-size: 10px;
+}
+.dashboard-redesign .finance-entry-action > span {
+  width: auto;
+  margin: 0 0 0 auto;
+  color: #890c35;
+  font-size: 11px;
+}
+.dashboard-redesign .dashboard-main-grid,
+.dashboard-redesign .dashboard-bottom-grid {
+  grid-template-columns: minmax(0, 1.6fr) minmax(310px, 1fr);
+  gap: 24px;
+}
+.dashboard-redesign .card {
+  border-color: #f0dfe8;
+  border-radius: 20px;
+  box-shadow: 0 3px 8px #7010360a;
+}
+.dashboard-redesign .card-heading {
+  min-height: 62px;
+  padding: 16px 23px;
+  background: linear-gradient(110deg, #84042c, #9f093b);
+  color: #fff;
+}
+.dashboard-redesign .card-heading h3 {
+  font-size: 18px;
+  font-weight: 600;
+  gap: 14px;
+}
+.dashboard-redesign .card-heading h3 > svg {
+  flex-shrink: 0;
+}
+.dashboard-redesign .card-heading p {
+  color: #f2c5d6;
+  font-size: 10px;
+}
+.dashboard-redesign .dashboard-main-grid .card-heading p {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.dashboard-redesign .card-heading .text-btn,
+.dashboard-redesign .card-heading .alert-icon {
+  color: #fff;
+}
+.dashboard-redesign .chart-legend {
+  gap: 0;
+}
+.dashboard-redesign .chart-legend .text-btn {
+  font-size: 13px;
+  gap: 9px;
+  white-space: nowrap;
+}
+.dashboard-redesign .chart-summary {
+  padding-top: 18px;
+}
+.dashboard-redesign .sales-chart {
+  min-height: 250px;
+  height: 250px;
+  padding-top: 16px;
+}
+.dashboard-chart-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 24px;
+  text-align: center;
+}
+.dashboard-chart-empty > svg {
+  padding: 9px;
+  margin-bottom: 13px;
+  border-radius: 22px;
+  background: #fff0f6;
+  color: #d66c97;
+}
+.dashboard-chart-empty h3 {
+  font-size: 19px;
+  font-weight: 650;
+  color: #8f123a;
+}
+.dashboard-chart-empty p {
+  margin-top: 8px;
+  font-size: 13px;
+  color: #80677a;
+}
+.dashboard-attention-intro {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 13px 17px 4px;
+  color: #90143c;
+}
+.dashboard-attention-intro > span {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #fbd6e6;
+}
+.dashboard-attention-intro > strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.dashboard-redesign .attention-list {
+  padding-inline: 23px;
+}
+.dashboard-redesign .attention-list button {
+  padding-block: 7px;
+  gap: 10px;
+}
+.dashboard-redesign .attention-symbol {
+  width: 31px;
+  height: 31px;
+}
+.dashboard-redesign .attention-list small {
+  margin-top: 2px;
+}
+.dashboard-redesign .attention-list strong {
+  color: #8e2449;
+}
+.dashboard-redesign .attention-footer {
+  margin: 3px 23px 8px;
+  padding-top: 8px;
+}
+.dashboard-redesign .dashboard-products-link {
+  display: flex;
+  width: fit-content;
+  margin: 0 auto 12px;
+  padding: 7px 18px;
+  border: 1px solid #ac1751;
+  border-radius: 24px;
+  background: #fff;
+  color: #8f123c;
+  font-size: 11px;
+}
+.dashboard-redesign .mini-stats {
+  border-color: #efdce6;
+  border-radius: 16px;
+  box-shadow: 0 3px 8px #70103605;
+}
+.dashboard-redesign .setup-banner {
+  flex-wrap: wrap;
+  border-color: #efd3e0;
+  border-radius: 16px;
+  background: #fcedf4;
+}
+.dashboard-redesign .setup-banner > div:nth-child(2) {
+  flex: 1 1 260px;
+}
+.dashboard-redesign .setup-banner p {
+  max-width: 650px;
+  color: #87586d;
+}
+.workspace-redesign button:focus-visible {
+  outline: 3px solid #de8ead;
+  outline-offset: 3px;
+}
+@media (max-width: 1400px) {
+  .workspace-redesign {
+    grid-template-columns: 238px minmax(0, 1fr);
+  }
+  .workspace-redesign .sidebar {
+    width: 238px;
+  }
+  .workspace-redesign .sidebar-brand {
+    padding: 22px 11px 20px;
+    margin-inline: 20px;
+  }
+  .workspace-redesign .sidebar-brand .brand-identity {
+    font-size: 23px;
+  }
+  .workspace-redesign .sidebar-brand .brand-identity > svg {
+    width: 50px;
+    height: 50px;
+  }
+  .workspace-redesign .sidebar .nav-group button {
+    min-height: 46px;
+    font-size: 13px;
+    gap: 13px;
+  }
+  .workspace-redesign .topbar {
+    height: 74px;
+    padding-inline: 22px;
+  }
+  .workspace-redesign .topbar-right {
+    gap: 10px;
+  }
+  .workspace-redesign .page-content {
+    padding: 22px;
+  }
+  .dashboard-welcome {
+    min-height: 215px;
+  }
+  .dashboard-welcome-copy {
+    padding: 25px 32px;
+  }
+  .dashboard-redesign .dashboard-stats {
+    gap: 17px;
+  }
+  .dashboard-redesign .dashboard-stat,
+  .dashboard-redesign .finance-entry {
+    min-height: 157px;
+    padding: 22px 18px 28px;
+    gap: 15px;
+  }
+  .dashboard-redesign .dashboard-stat .stat-icon,
+  .dashboard-redesign .finance-entry-icon {
+    flex-basis: 56px;
+    width: 56px;
+    height: 56px;
+  }
+  .dashboard-redesign .dashboard-stat .dashboard-stat-copy > span {
+    font-size: 14px;
+  }
+  .dashboard-redesign .finance-entry-copy small {
+    font-size: 10px;
+  }
+  .dashboard-redesign .finance-entry-action {
+    margin-left: 71px;
+  }
+  .dashboard-redesign .dashboard-main-grid,
+  .dashboard-redesign .dashboard-bottom-grid {
+    gap: 20px;
+    grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr);
+  }
+  .dashboard-redesign .card-heading {
+    padding-inline: 19px;
+  }
+  .dashboard-redesign .card-heading h3 {
+    font-size: 16px;
+  }
+}
+@media (max-width: 1150px) {
+  .workspace-redesign {
+    grid-template-columns: 208px minmax(0, 1fr);
+  }
+  .workspace-redesign .sidebar {
+    width: 208px;
+  }
+  .workspace-redesign .sidebar-brand {
+    margin-inline: 17px;
+  }
+  .workspace-redesign .sidebar-brand .brand-identity {
+    font-size: 21px;
+  }
+  .workspace-redesign .sidebar-brand > p {
+    font-size: 11px;
+  }
+  .workspace-redesign .sidebar .nav-group button {
+    min-height: 44px;
+    padding-inline: 11px;
+    font-size: 12px;
+    gap: 12px;
+  }
+  .workspace-redesign .nav-group button > svg:first-child {
+    width: 23px;
+    height: 23px;
+  }
+  .workspace-redesign .sidebar-bottom {
+    margin-inline: 17px;
+  }
+  .workspace-redesign .topbar {
+    padding-inline: 18px;
+  }
+  .workspace-redesign .breadcrumbs {
+    gap: 9px;
+    font-size: 13px;
+  }
+  .workspace-redesign .topbar-right {
+    gap: 5px;
+  }
+  .workspace-redesign .offline {
+    padding: 9px 11px;
+    font-size: 10px;
+  }
+  .workspace-redesign .digital-clock {
+    padding-inline: 10px;
+    gap: 8px;
+  }
+  .workspace-redesign .clock-face {
+    font-size: 19px;
+  }
+  .workspace-redesign .clock-icon {
+    width: 32px;
+    height: 32px;
+  }
+  .workspace-redesign .clock-icon > svg {
+    width: 23px;
+    height: 23px;
+  }
+  .workspace-redesign .topbar-right > .avatar {
+    display: none;
+  }
+  .workspace-redesign .page-content {
+    padding: 18px;
+  }
+  .dashboard-welcome-copy {
+    padding: 23px;
+    max-width: 76%;
+  }
+  .dashboard-welcome {
+    min-height: 200px;
+  }
+  .dashboard-welcome-cart {
+    right: 0;
+    width: 29%;
+  }
+  .dashboard-redesign .dashboard-stats {
+    gap: 13px;
+  }
+  .dashboard-redesign .dashboard-stat,
+  .dashboard-redesign .finance-entry {
+    display: block;
+    padding: 18px 15px 28px;
+    border-radius: 16px;
+  }
+  .dashboard-redesign .dashboard-stat .stat-icon,
+  .dashboard-redesign .finance-entry-icon {
+    display: flex;
+    width: 43px;
+    height: 43px;
+    margin-bottom: 9px;
+  }
+  .dashboard-redesign .stat-icon > svg,
+  .dashboard-redesign .finance-entry-icon > svg {
+    width: 24px;
+    height: 24px;
+  }
+  .dashboard-redesign .dashboard-stat-copy {
+    padding: 0;
+  }
+  .dashboard-redesign .dashboard-stat h2 {
+    font-size: 22px;
+  }
+  .dashboard-redesign .finance-entry-copy {
+    padding-top: 0;
+  }
+  .dashboard-redesign .finance-entry-copy strong {
+    font-size: 20px;
+  }
+  .dashboard-redesign .finance-entry-action {
+    flex-wrap: wrap;
+    margin: 9px 0 0;
+    font-size: 9px;
+  }
+  .dashboard-redesign .dashboard-main-grid,
+  .dashboard-redesign .dashboard-bottom-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dashboard-redesign .mini-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: 18px;
+  }
+}
+@media (max-height: 760px) {
+  .workspace-redesign .sidebar-brand {
+    padding-top: 18px;
+    padding-bottom: 15px;
+    margin-bottom: 9px;
+  }
+  .workspace-redesign .sidebar-brand .brand-identity > svg {
+    width: 43px;
+    height: 43px;
+  }
+  .workspace-redesign .sidebar-brand .brand-identity {
+    gap: 8px;
+    font-size: 21px;
+  }
+  .workspace-redesign .sidebar-brand > p {
+    margin-top: 9px;
+  }
+  .workspace-redesign .sidebar-bottom {
+    padding-bottom: 14px;
+  }
+  .workspace-redesign .local-data {
+    display: none;
+  }
+}
+@media (max-width: 800px) {
+  .workspace-redesign .offline {
+    display: none;
+  }
+  .workspace-redesign .topbar {
+    gap: 5px;
+  }
+  .workspace-redesign .breadcrumb-home,
+  .workspace-redesign .breadcrumbs > svg:first-of-type {
+    display: none;
+  }
+  .dashboard-redesign .dashboard-stats {
+    grid-template-columns: 1fr;
+  }
+  .dashboard-redesign .dashboard-stat,
+  .dashboard-redesign .finance-entry {
+    min-height: 155px;
+  }
+  .dashboard-welcome-copy {
+    max-width: 100%;
+  }
+  .dashboard-welcome-cart {
+    opacity: 0.18;
+    width: 45%;
+  }
+  .dashboard-redesign .mini-stats {
+    grid-template-columns: 1fr 1fr;
+  }
+}

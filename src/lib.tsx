@@ -294,7 +294,7 @@ export function Form({
 }: {
   children: ReactNode;
   onSubmit: (data: FormData) => Promise<unknown>;
-  submit?: string;
+  submit?: ReactNode;
   submitDisabled?: boolean;
   onCancel?: () => void;
 }) {
@@ -529,17 +529,22 @@ export function Section({
   subtitle,
   children,
   actions,
+  icon,
 }: {
   title: string;
   subtitle?: string;
   children: ReactNode;
   actions?: ReactNode;
+  icon?: ReactNode;
 }) {
   return (
     <section className="card">
       <div className="card-heading">
         <div>
-          <h3>{title}</h3>
+          <h3>
+            {icon}
+            {title}
+          </h3>
           {subtitle && <p>{subtitle}</p>}
         </div>
         {actions}

@@ -17,6 +17,11 @@ import { categoryBrandDefaults } from "../shared/brands";
 import { isChickenCategory, isWeighedChicken } from "../shared/chicken";
 import { validSellingQuantity, sellingQuantityError } from "../shared/selling";
 import {
+  findMatchingProduct,
+  matchingProducts,
+} from "../shared/product-identity";
+import { canonicalProductId } from "./product-merge";
+import {
   khataSummary,
   khataDetail,
   recordKhataEntry,
@@ -396,7 +401,7 @@ export class StoreService {
   }
   products() {
     return this.all(
-      `SELECT p.*,c.name AS category,u.name AS unit,COALESCE(br.name,'') AS brand,COALESCE(f.name,'') AS family_name,COALESCE((SELECT code FROM barcodes WHERE product_id=p.id LIMIT 1),'') AS barcode,COALESCE((SELECT SUM(remaining) FROM product_batches b WHERE b.product_id=p.id AND b.status='available'),0) AS stock,COALESCE((SELECT SUM(remaining) FROM product_batches b WHERE b.product_id=p.id AND b.status='available' AND (b.expiry_date IS NULL OR b.expiry_date>=date('now','localtime'))),0) AS sellable_stock,(SELECT MIN(expiry_date) FROM product_batches b WHERE b.product_id=p.id AND b.status='available' AND b.remaining>0) AS next_expiry FROM products p JOIN categories c ON c.id=p.category_id JOIN units u ON u.id=p.unit_id LEFT JOIN brands br ON br.id=p.brand_id LEFT JOIN product_families f ON f.id=p.family_id ORDER BY p.name`,
+      `SELECT p.*,c.name AS category,u.name AS unit,COALESCE(br.name,'') AS brand,COALESCE(f.name,'') AS family_name,COALESCE((SELECT code FROM barcodes WHERE product_id=p.id LIMIT 1),'') AS barcode,COALESCE((SELECT SUM(remaining) FROM product_batches b WHERE b.product_id=p.id AND b.status='available'),0) AS stock,COALESCE((SELECT SUM(remaining) FROM product_batches b WHERE b.product_id=p.id AND b.status='available' AND (b.expiry_date IS NULL OR b.expiry_date>=date('now','localtime'))),0) AS sellable_stock,(SELECT MIN(expiry_date) FROM product_batches b WHERE b.product_id=p.id AND b.status='available' AND b.remaining>0) AS next_expiry FROM products p JOIN categories c ON c.id=p.category_id JOIN units u ON u.id=p.unit_id LEFT JOIN brands br ON br.id=p.brand_id LEFT JOIN product_families f ON f.id=p.family_id WHERE NOT EXISTS(SELECT 1 FROM product_aliases WHERE product_id=p.id) ORDER BY p.name`,
     );
   }
   saveProduct(payload: unknown) {
@@ -451,6 +456,34 @@ export class StoreService {
           V.prorate(opening.total_cost, 1000, opening.quantity),
         );
       }
+      if (p.id && canonicalProductId(this.db, p.id) !== p.id)
+        throw new Error(
+          "This product was combined with an existing item. Reopen the current product to edit it.",
+        );
+      const candidates = p.id
+        ? []
+        : this.all(
+            `SELECT p.*,COALESCE(b.name,'') AS brand,COALESCE(f.name,'') AS family_name,
+        COALESCE((SELECT code FROM barcodes WHERE product_id=p.id LIMIT 1),'') AS barcode
+        FROM products p LEFT JOIN brands b ON b.id=p.brand_id
+        LEFT JOIN product_families f ON f.id=p.family_id
+        WHERE p.active=1 AND p.category_id=? AND p.unit_id=?
+        AND NOT EXISTS(SELECT 1 FROM product_aliases WHERE product_id=p.id)`,
+            p.category_id,
+            p.unit_id,
+          );
+      const reused = findMatchingProduct(candidates, p);
+      if (
+        !p.id &&
+        !p.barcode &&
+        !reused &&
+        matchingProducts(candidates, p).length > 1
+      )
+        throw new Error(
+          "Several products match this name. Select the existing item or scan its barcode before receiving stock.",
+        );
+      if (opening && reused?.expiry_tracking && !opening.expiry_date)
+        throw new Error(`Expiry date required for ${reused.name}.`);
       const existingProduct = p.id
         ? this.one(
             "SELECT p.*,f.name AS family_name FROM products p LEFT JOIN product_families f ON f.id=p.family_id WHERE p.id=?",
@@ -462,7 +495,7 @@ export class StoreService {
         const duplicate = this.one(
           "SELECT p.name FROM barcodes b JOIN products p ON p.id=b.product_id WHERE b.code=? AND b.product_id<>?",
           p.barcode,
-          p.id || 0,
+          p.id || reused?.id || 0,
         );
         if (duplicate)
           throw new Error(
@@ -474,9 +507,9 @@ export class StoreService {
         if (p.name === existingProduct.name)
           p.name = existingProduct.family_name;
       }
-      let familyId: number | null = null;
-      let displayName = p.name;
-      if (p.variant) {
+      let familyId: number | null = reused?.family_id || null;
+      let displayName = reused?.name || p.name;
+      if (p.variant && !reused) {
         this.run(
           "INSERT OR IGNORE INTO product_families(name,category_id) VALUES(?,?)",
           p.name,
@@ -527,8 +560,8 @@ export class StoreService {
         familyId,
         p.variant,
       ];
-      let productId = p.id;
-      if (productId) {
+      let productId = p.id || reused?.id;
+      if (p.id) {
         const existing = this.one(
           "SELECT unit_id FROM products WHERE id=?",
           productId,
@@ -549,14 +582,21 @@ export class StoreService {
           ...values,
           productId,
         );
-      } else
+      } else if (!reused)
         productId = Number(
           this.run(
             "INSERT INTO products(name,category_id,brand_id,unit_id,purchase_price,selling_price,min_stock,expiry_tracking,description,active,family_id,variant) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
             ...values,
           ).lastInsertRowid,
         );
-      if (!p.id || barcodeProvided) {
+      if (reused) {
+        if (p.barcode && !reused.barcode)
+          this.run(
+            "INSERT INTO barcodes(product_id,code) VALUES(?,?)",
+            productId,
+            p.barcode,
+          );
+      } else if (!p.id || barcodeProvided) {
         this.run("DELETE FROM barcodes WHERE product_id=?", productId);
         if (p.barcode)
           this.run(
@@ -629,7 +669,7 @@ export class StoreService {
           items.length !== 1 ||
           !marker ||
           marker.fingerprint !== fingerprint ||
-          marker.product_id !== items[0].product_id
+          canonicalProductId(this.db, marker.product_id) !== items[0].product_id
         )
           throw new Error(
             "This purchase request was already used for different details. Reload before recording another purchase.",
@@ -693,7 +733,12 @@ export class StoreService {
           !marker ||
           marker.fingerprint !== fingerprint ||
           items.length !== p.items.length ||
-          JSON.stringify(marker.product_ids) !== JSON.stringify(productIds)
+          !Array.isArray(marker.product_ids) ||
+          JSON.stringify(
+            marker.product_ids.map((id: number) =>
+              canonicalProductId(this.db, id),
+            ),
+          ) !== JSON.stringify(productIds)
         )
           throw new Error(
             "This purchase request was already used for different details. Reload before recording another purchase.",
@@ -744,7 +789,7 @@ export class StoreService {
   }
   private receivePurchaseProduct(product: Row) {
     const link = this.registerPurchaseProduct(product);
-    if (link?.product_id) return link.product_id as number;
+    if (link?.product_id) return canonicalProductId(this.db, link.product_id);
     const candidate = product.barcode
       ? this.one(
           "SELECT p.*,COALESCE(f.name,p.name) AS name,COALESCE(b.name,'') AS brand FROM barcodes c JOIN products p ON p.id=c.product_id LEFT JOIN product_families f ON f.id=p.family_id LEFT JOIN brands b ON b.id=p.brand_id WHERE c.code=?",
@@ -992,10 +1037,12 @@ export class StoreService {
       const saved = JSON.parse(document.data);
       const request = V.receivedPurchase.parse(saved.request);
       const items = request.items.map((item, index) => {
-        const productId =
+        const productId = canonicalProductId(
+          this.db,
           saved.resolved_product_ids?.[index] ??
-          item.product_id ??
-          this.receivePurchaseProduct(item.product!);
+            item.product_id ??
+            this.receivePurchaseProduct(item.product!),
+        );
         const product = this.one(
           "SELECT p.*,u.name AS unit,c.name AS category FROM products p JOIN units u ON u.id=p.unit_id JOIN categories c ON c.id=p.category_id WHERE p.id=?",
           productId,
@@ -3062,7 +3109,10 @@ export class StoreService {
               p.id,
             );
             if (p.password || previous!.role_id !== newRole || !p.active)
-              this.run("DELETE FROM account_recovery_codes WHERE user_id=?", p.id);
+              this.run(
+                "DELETE FROM account_recovery_codes WHERE user_id=?",
+                p.id,
+              );
             if (p.password) {
               const hash = hashPassword(p.password);
               this.run(

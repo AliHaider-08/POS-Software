@@ -23,6 +23,8 @@ import {
   PanelLeftOpen,
   Eye,
   EyeOff,
+  UserRound,
+  LogIn,
 } from "lucide-react";
 import { api, Field, Form, State, Toast, useApp } from "./lib";
 import type { Row } from "../shared/types";
@@ -145,11 +147,15 @@ export default function App() {
   if (!user)
     return (
       <>
-        <main className="auth-page">
+        <main
+          className={`auth-page auth-redesign ${initialized ? "auth-login" : "auth-registration"}`}
+        >
           <aside className="auth-brand">
-            <StoreBrand name={businessName} logo={businessLogo} />
-            <div>
-              <span className="eyebrow">YOUR STORE. SIMPLY MANAGED.</span>
+            <div className="auth-store-badge">
+              <StoreBrand name={businessName} logo={businessLogo} />
+              <span className="auth-store-tagline">Shop Smart · Save More</span>
+            </div>
+            <div className="auth-brand-content">
               <BismillahBanner />
               <h1>
                 A better day
@@ -157,43 +163,67 @@ export default function App() {
                 at the counter.
               </h1>
               <p>
-                Everything you need to run your store,
-                <br />
-                together in one dependable workspace.
+                Everything you need to run your store, together in one
+                dependable workspace.
               </p>
               <div className="auth-features">
                 <span>
-                  <ShoppingCart size={20} />
+                  <i>
+                    <ShoppingCart size={24} aria-hidden="true" />
+                  </i>
                   Fast, simple billing
                 </span>
                 <span>
-                  <Boxes size={20} />
+                  <i>
+                    <ChartNoAxesCombined size={24} aria-hidden="true" />
+                  </i>
                   Stock that stays in sync
                 </span>
                 <span>
-                  <ShieldCheck size={20} />
+                  <i>
+                    <ShieldCheck size={24} aria-hidden="true" />
+                  </i>
                   Your data, on your computer
                 </span>
               </div>
             </div>
-            <small>Built for the way your store works.</small>
+            <svg
+              className="auth-brand-wave"
+              viewBox="0 0 720 170"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+            >
+              <path d="M0 0C210 25 270 145 720 170H0Z" fill="#fae2e8" />
+              <path d="M0 45C220 70 340 170 720 170H0Z" fill="#b9184c" />
+              <path d="M0 105C230 95 360 175 720 170H0Z" fill="#76092b" />
+            </svg>
           </aside>
           <section className="auth-right">
             <div className="auth-card">
-              <span className="auth-lock">
-                <LockKeyhole size={25} />
-              </span>
-              <h2>
-                {initialized ? "Welcome back" : "Let’s set up your store"}
-              </h2>
-              <p>
-                {initialized
-                  ? `Sign in to your ${businessName} workspace.`
-                  : "Register your business and create its owner account. Setup is saved only on this computer."}
-              </p>
+              <header className="auth-card-heading">
+                <span className="auth-lock">
+                  <Store size={45} strokeWidth={2.3} aria-hidden="true" />
+                </span>
+                <h2>
+                  {initialized ? "Welcome back" : "Let’s set up your store"}
+                </h2>
+                <p>
+                  {initialized
+                    ? `Sign in to your ${businessName} workspace.`
+                    : "Register your business and create its owner account. Setup is saved only on this computer."}
+                </p>
+              </header>
               <Form
+                key={initialized ? "login" : "registration"}
                 submit={
-                  initialized ? "Sign in" : "Create administrator account"
+                  initialized ? (
+                    <>
+                      <LogIn size={22} aria-hidden="true" />
+                      Sign in
+                    </>
+                  ) : (
+                    "Create administrator account"
+                  )
                 }
                 onSubmit={async (f) => {
                   const u = await api(initialized ? "login" : "setup", {
@@ -209,12 +239,20 @@ export default function App() {
                         }
                       : {}),
                   });
-                  if (!initialized)
+                  if (!initialized) {
+                    await api("logout");
                     setBranding({
                       business_name: String(f.get("business_name")),
                       logo_data: "",
                     });
-                  setInitialized(true);
+                    setInitialized(true);
+                    setShowPassword(false);
+                    setUser(null);
+                    useApp
+                      .getState()
+                      .notify("Account created. Please sign in.");
+                    return;
+                  }
                   setShowPassword(false);
                   setUser(u);
                 }}
@@ -240,17 +278,43 @@ export default function App() {
                     <Field label="Your name" name="name" required />
                   </>
                 )}
-                <Field label="Username" name="username" required />
+                <div className="field auth-credential">
+                  <label htmlFor="auth-username">
+                    <UserRound size={18} aria-hidden="true" /> Username <b>*</b>
+                  </label>
+                  <div className="auth-input-wrap">
+                    <UserRound
+                      size={20}
+                      className="auth-input-icon"
+                      aria-hidden="true"
+                    />
+                    <input
+                      id="auth-username"
+                      name="username"
+                      aria-label="Username"
+                      autoComplete="username"
+                      placeholder="Enter your username"
+                      required
+                    />
+                  </div>
+                </div>
                 <div className="field">
                   <label htmlFor="auth-password">
+                    <LockKeyhole size={18} aria-hidden="true" />
                     Password <b>*</b>
                   </label>
                   <div className="auth-password-input">
+                    <LockKeyhole
+                      size={19}
+                      className="auth-input-icon"
+                      aria-hidden="true"
+                    />
                     <input
                       id="auth-password"
                       name="password"
                       aria-label="Password"
                       type={showPassword ? "text" : "password"}
+                      placeholder="Enter your password"
                       autoComplete={
                         initialized ? "current-password" : "new-password"
                       }
@@ -293,24 +357,33 @@ export default function App() {
                 )}
               </Form>
               {initialized && (
-                <button
-                  className="text-btn"
-                  onClick={() => setRecovering(true)}
-                >
-                  Forgot owner password?
-                </button>
+                <div className="auth-login-options">
+                  <span>
+                    <ShieldCheck size={17} aria-hidden="true" /> Secure local
+                    sign-in
+                  </span>
+                  <button
+                    className="text-btn"
+                    onClick={() => setRecovering(true)}
+                  >
+                    Forgot owner password?
+                  </button>
+                </div>
               )}
+              <div className="auth-divider" aria-hidden="true">
+                <span>OFFLINE & SECURE</span>
+              </div>
               <div className="auth-offline">
                 <ShieldCheck size={16} />
                 Works entirely offline. Your data stays here.
               </div>
+              <footer className="auth-copyright">
+                <span className="auth-developer">
+                  {businessName} <span aria-hidden="true">·</span> Powered by{" "}
+                  <strong>Devzone System</strong>
+                </span>
+              </footer>
             </div>
-            <footer className="auth-copyright">
-              <span>Devzone POS · Store Management System</span>
-              <span className="auth-developer">
-                Developed by <strong>Devzone System</strong>
-              </span>
-            </footer>
           </section>
         </main>
         <Toast />
@@ -343,11 +416,14 @@ export default function App() {
     Settings: <SettingsPage />,
   };
   return (
-    <div className={`app ${collapsed ? "collapsed" : ""}`}>
+    <div className={`app workspace-redesign ${collapsed ? "collapsed" : ""}`}>
       <SessionGuard />
       <aside className="sidebar">
-        <StoreBrand name={businessName} logo={businessLogo} />
-        <nav>
+        <div className="sidebar-brand">
+          <StoreBrand name={businessName} logo={businessLogo} />
+          <p>Shop Smart · Save More</p>
+        </div>
+        <nav aria-label="Main navigation">
           {navigation.map((group) => (
             <div className="nav-group" key={group.label}>
               <h4>{group.label}</h4>
@@ -415,8 +491,8 @@ export default function App() {
                 <PanelLeftClose size={19} />
               )}
             </button>
-            <span>Workspace</span>
             <ChevronRight size={14} />
+            <Store className="breadcrumb-home" size={22} aria-hidden="true" />
             <b>{activePage}</b>
           </div>
           <div className="topbar-right">
@@ -448,6 +524,16 @@ export default function App() {
             >
               <CircleHelp size={20} />
             </button>
+            {user.role === "admin" && (
+              <button
+                className="icon-btn"
+                aria-label="Settings shortcut"
+                title="Settings"
+                onClick={() => navigate("Settings")}
+              >
+                <Settings size={23} />
+              </button>
+            )}
             <span className="avatar small">{user.name[0]}</span>
           </div>
         </header>

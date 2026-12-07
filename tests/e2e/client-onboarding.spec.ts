@@ -6,7 +6,7 @@ const entryPoint = resolve(
   process.env.SALEEM_TEST_ASAR || "dist-electron/main.cjs",
 );
 
-test("each client registers its own business before use and signs in after restart", async () => {
+test("each client signs in after registration and again after restart", async () => {
   test.setTimeout(120000);
   for (const name of ["Alpha Mart", "Beta General Store"]) {
     const env: Record<string, string> = Object.fromEntries(
@@ -83,11 +83,61 @@ test("each client registers its own business before use and signs in after resta
         .getByLabel("Confirm password", { exact: true })
         .fill("owner-password");
       await page
+        .getByRole("button", { name: "Show password", exact: true })
+        .click();
+      await page
         .getByRole("button", {
           name: "Create administrator account",
           exact: true,
         })
         .click();
+      await expect(
+        page.getByRole("heading", { name: "Welcome back", exact: true }),
+      ).toBeVisible();
+      await expect(page.locator(".toast")).toContainText(
+        "Account created. Please sign in.",
+      );
+      await expect(page.locator(".auth-brand .brand")).toContainText(name);
+      await expect(page.getByRole("navigation")).toHaveCount(0);
+      await expect(
+        page.getByRole("heading", { name: "Store overview", exact: true }),
+      ).toHaveCount(0);
+      await expect(page.getByLabel("Password", { exact: true })).toHaveValue(
+        "",
+      );
+      await expect(page.getByLabel("Username", { exact: true })).toHaveValue(
+        "",
+      );
+      await expect(
+        page.getByLabel("Password", { exact: true }),
+      ).toHaveAttribute("type", "password");
+      await expect(
+        page.getByLabel("Confirm password", { exact: true }),
+      ).toHaveCount(0);
+      expect(await call("status")).toMatchObject({
+        initialized: true,
+        user: null,
+      });
+      await expect(call("catalog")).rejects.toThrow(/sign in/i);
+      await expect(call("dashboard")).rejects.toThrow(/sign in/i);
+      await page.screenshot({
+        path: `test-results/client-created-login-${name.split(" ")[0]}.png`,
+      });
+      await page.reload();
+      await expect(
+        page.getByRole("heading", { name: "Welcome back", exact: true }),
+      ).toBeVisible();
+      await page.getByLabel("Username", { exact: true }).fill("owner");
+      await page
+        .getByLabel("Password", { exact: true })
+        .fill("incorrect-password");
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
+      await expect(page.locator(".error-box")).toContainText(
+        "Incorrect username or password",
+      );
+      await expect(page.getByRole("navigation")).toHaveCount(0);
+      await page.getByLabel("Password", { exact: true }).fill("owner-password");
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await expect(
         page.getByRole("heading", { name: "Store overview", exact: true }),
       ).toBeVisible();
