@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ShieldCheck } from "lucide-react";
 import { Field, Form, Section, perform } from "../lib";
 
 export default function BackupProtection({
@@ -13,6 +14,7 @@ export default function BackupProtection({
   return (
     <Section
       title="Backup protection"
+      icon={<ShieldCheck aria-hidden="true" />}
       subtitle={
         encrypted
           ? "Future backups are encrypted (.posbak)."
@@ -82,8 +84,8 @@ export default function BackupProtection({
           </Field>
           <p className="muted">
             After a new verified backup, the selected limit removes older copies
-            tracked by this installation in the selected folder. Existing
-            untracked backups are preserved. Keep all is the default.
+            tracked by this installation in each configured backup folder.
+            Existing untracked backups are preserved. Keep all is the default.
           </p>
           <Field
             label="Administrator login password"

@@ -11,13 +11,18 @@ import {
   X,
   CreditCard,
   Banknote,
-  Package,
   ShoppingCart,
   Tag,
   Calculator,
   Users,
   BookOpen,
   Keyboard,
+  LayoutGrid,
+  Drumstick,
+  Milk,
+  Apple,
+  Carrot,
+  ShoppingBasket,
 } from "lucide-react";
 import { create } from "zustand";
 import type { Row } from "../../shared/types";
@@ -38,7 +43,6 @@ import {
   Form,
   Modal,
   money,
-  PageHeading,
   paisa,
   perform,
   qty,
@@ -104,6 +108,13 @@ export function beginCustomerSale(customerId: number) {
     pay_later: true,
   });
   useApp.getState().navigate("POS / New Sale");
+}
+function categoryIcon(name: string) {
+  if (/chicken|meat/i.test(name)) return Drumstick;
+  if (/dairy|milk/i.test(name)) return Milk;
+  if (/fruit/i.test(name)) return Apple;
+  if (/vegetable/i.test(name)) return Carrot;
+  return ShoppingBasket;
 }
 export default function POS() {
   const { data, error, loading } = useData("catalog");
@@ -394,59 +405,6 @@ export default function POS() {
   return (
     <>
       <div className="pos-workspace">
-        <PageHeading
-          title="Point of sale"
-          subtitle="Scan products on the left. Review the bill and take payment on the right."
-          actions={
-            <>
-              {typeof data?.register_open === "boolean" && (
-                <span
-                  className={`pos-register-status ${data.register_open ? "is-open" : "is-closed"}`}
-                  title={
-                    data.register_open
-                      ? "The shared cash register is open for cash payments."
-                      : "Open the register and enter the starting cash for cash payments."
-                  }
-                >
-                  <Banknote size={15} />
-                  Register {data.register_open ? "open" : "closed"}
-                </span>
-              )}
-              {data?.register_open === false && (
-                <button
-                  className="btn"
-                  disabled={busy}
-                  onClick={() => setOpenRegister(true)}
-                >
-                  <Banknote size={16} />
-                  Open register
-                </button>
-              )}
-              <button
-                className="btn"
-                onClick={async () => {
-                  try {
-                    setHeld(await api("held.list"));
-                  } catch (e) {
-                    notify(
-                      e instanceof Error
-                        ? e.message
-                        : "Unable to load held bills.",
-                      true,
-                    );
-                  }
-                }}
-              >
-                <Pause size={16} />
-                Held bills
-              </button>
-              <span className="pos-cashier">
-                <Users size={16} />
-                {user?.name}
-              </span>
-            </>
-          }
-        />
         <State loading={loading} error={error}>
           {data && (
             <fieldset
@@ -458,12 +416,53 @@ export default function POS() {
                 className="card pos-catalog"
                 aria-label="Barcode scanning and products"
               >
+                <div
+                  className="pos-category-rail"
+                  aria-label="Quick category filters"
+                >
+                  <button
+                    className={!category ? "selected" : ""}
+                    aria-pressed={!category}
+                    onClick={() => {
+                      setCategory("");
+                      setFamily("");
+                      scan.current?.focus();
+                    }}
+                  >
+                    <LayoutGrid size={22} /> All products
+                  </button>
+                  {data.categories
+                    .filter(
+                      (c: Row) =>
+                        c.active &&
+                        products.some((p: Row) => p.category_id === c.id),
+                    )
+                    .map((c: Row) => {
+                      const Icon = categoryIcon(c.name);
+                      return (
+                        <button
+                          key={c.id}
+                          className={
+                            category === String(c.id) ? "selected" : ""
+                          }
+                          aria-pressed={category === String(c.id)}
+                          onClick={() => {
+                            setCategory(String(c.id));
+                            setFamily("");
+                            scan.current?.focus();
+                          }}
+                        >
+                          <Icon size={23} /> {c.name}
+                        </button>
+                      );
+                    })}
+                </div>
                 <header className="pos-scan-heading">
                   <span className="pos-scan-icon">
                     <Barcode size={26} />
                   </span>
                   <div>
-                    <h2>Scan a product</h2>
+                    <h2>Scan or search products</h2>
                     <p>Use your barcode scanner, or search by name.</p>
                   </div>
                   <kbd>F2</kbd>
@@ -549,41 +548,6 @@ export default function POS() {
                     </>
                   )}
                 </div>
-                <div className="pos-browse-heading">
-                  <h3>Quick add products</h3>
-                  <span>{visibleProducts.length} results</span>
-                </div>
-                <div className="category-chips">
-                  <button
-                    className={!category ? "selected" : ""}
-                    onClick={() => {
-                      setCategory("");
-                      setFamily("");
-                      scan.current?.focus();
-                    }}
-                  >
-                    All products
-                  </button>
-                  {data.categories
-                    .filter(
-                      (c: Row) =>
-                        c.active &&
-                        products.some((p: Row) => p.category_id === c.id),
-                    )
-                    .map((c: Row) => (
-                      <button
-                        key={c.id}
-                        className={category === String(c.id) ? "selected" : ""}
-                        onClick={() => {
-                          setCategory(String(c.id));
-                          setFamily("");
-                          scan.current?.focus();
-                        }}
-                      >
-                        {c.name}
-                      </button>
-                    ))}
-                </div>
                 {families.length > 0 && (
                   <label className="pos-family-filter">
                     <span>Product</span>
@@ -607,37 +571,40 @@ export default function POS() {
                 )}
                 <div className="pos-products">
                   {visibleProducts.length ? (
-                    visibleProducts.map((p: Row) => (
-                      <button
-                        className="pos-product"
-                        key={p.id}
-                        onClick={() => add(p)}
-                        disabled={p.sellable_stock <= 0}
-                      >
-                        <span className="pos-product-icon">
-                          <Package size={21} />
-                        </span>
-                        <span className="pos-product-copy">
-                          <b>{p.name}</b>
-                          <small>{p.barcode || p.category}</small>
-                          <span
-                            className={
-                              p.sellable_stock <= p.min_stock
-                                ? "stock-warning"
-                                : "stock-count"
-                            }
-                          >
-                            {p.sellable_stock > 0
-                              ? `${qty(p.sellable_stock)} ${p.unit} available`
-                              : "Out of stock"}
+                    visibleProducts.map((p: Row) => {
+                      const ProductIcon = categoryIcon(p.category || "");
+                      return (
+                        <button
+                          className="pos-product"
+                          key={p.id}
+                          onClick={() => add(p)}
+                          disabled={p.sellable_stock <= 0}
+                        >
+                          <span className="pos-product-icon">
+                            <ProductIcon size={28} />
                           </span>
-                        </span>
-                        <span className="pos-product-price">
-                          <strong>{money(p.selling_price)}</strong>
-                          <Plus size={16} />
-                        </span>
-                      </button>
-                    ))
+                          <span className="pos-product-copy">
+                            <b>{p.name}</b>
+                            <small>{p.barcode || p.category}</small>
+                            <span
+                              className={
+                                p.sellable_stock <= p.min_stock
+                                  ? "stock-warning"
+                                  : "stock-count"
+                              }
+                            >
+                              {p.sellable_stock > 0
+                                ? `${qty(p.sellable_stock)} ${p.unit} available`
+                                : "Out of stock"}
+                            </span>
+                          </span>
+                          <span className="pos-product-price">
+                            <strong>{money(p.selling_price)}</strong>
+                            <Plus size={16} />
+                          </span>
+                        </button>
+                      );
+                    })
                   ) : (
                     <Empty
                       title={
@@ -667,6 +634,7 @@ export default function POS() {
                   <span className="pos-receipt-icon">
                     <ShoppingCart size={28} />
                   </span>
+                  <span className="pos-checkout-title">Checkout</span>
                   <div>
                     <h2>
                       Current bill{" "}
@@ -894,10 +862,13 @@ export default function POS() {
                       );
                     })
                   ) : (
-                    <Empty
-                      title="Ready for your next customer"
-                      detail="Scan the first product. Your bill appears here automatically."
-                    />
+                    <div className="empty pos-empty-bill">
+                      <div className="empty-icon">
+                        <ShoppingBasket size={40} />
+                      </div>
+                      <h3>Ready for your next customer</h3>
+                      <p>Scan the first product to begin</p>
+                    </div>
                   )}
                 </div>
                 <div className="cart-totals">
@@ -1067,6 +1038,32 @@ export default function POS() {
                     </button>
                   </div>
                   <div className="cart-bottom-actions">
+                    {data.register_open === false && (
+                      <button
+                        className="text-btn"
+                        disabled={busy}
+                        onClick={() => setOpenRegister(true)}
+                      >
+                        <Banknote size={14} /> Open register
+                      </button>
+                    )}
+                    <button
+                      className="text-btn"
+                      onClick={async () => {
+                        try {
+                          setHeld(await api("held.list"));
+                        } catch (e) {
+                          notify(
+                            e instanceof Error
+                              ? e.message
+                              : "Unable to load held bills.",
+                            true,
+                          );
+                        }
+                      }}
+                    >
+                      <Pause size={14} /> Held bills
+                    </button>
                     <span>
                       Scan <kbd>F2</kbd> · Payment <kbd>F4</kbd>
                     </span>

@@ -1,0 +1,403 @@
+.expenses-cash-page {
+  color: #3c2c36;
+  font-size: 12px;
+}
+.expenses-cash-page .expenses-page-heading {
+  display: flex;
+  align-items: center;
+  gap: 17px;
+  margin: 4px 0 26px;
+}
+.expenses-cash-page .expenses-heading-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 51px;
+  height: 51px;
+  border-radius: 14px;
+  background: #fae7f0;
+  color: #900c39;
+}
+.expenses-cash-page .expenses-heading-icon svg {
+  width: 30px;
+  height: 30px;
+  stroke-width: 1.8;
+}
+.expenses-cash-page .expenses-page-heading > .page-heading {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.expenses-cash-page .page-heading h1 {
+  color: #2e222b;
+  font-size: clamp(22px, 2vw, 28px);
+  line-height: 1.2;
+  font-weight: 750;
+  letter-spacing: -0.6px;
+}
+.expenses-cash-page .page-heading p {
+  margin-top: 8px;
+  color: #7f6e7b;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.expenses-cash-page .cash-register-control {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 5px;
+  border: 1px solid #e6b7cd;
+  border-radius: 11px;
+  background: linear-gradient(115deg, #fffbfd, #fcf1f7);
+}
+.expenses-cash-page .cash-register-control .date-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  padding: 6px 16px 6px 11px;
+  border: 0;
+  border-right: 1px solid #dbb3c6;
+  border-radius: 0;
+  background: transparent;
+  color: #5d344b;
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.expenses-cash-page .cash-register-control .date-chip svg {
+  width: 25px;
+  height: 25px;
+  color: #910d3b;
+  stroke-width: 1.8;
+}
+.expenses-cash-page .cash-register-control.is-open {
+  border-color: #bfdac4;
+}
+.expenses-cash-page .cash-register-control.is-open .date-chip {
+  color: #357843;
+  border-color: #bfdac4;
+}
+.expenses-cash-page .cash-register-control.is-open .date-chip svg {
+  color: #357843;
+}
+.expenses-cash-page .btn.primary {
+  border-color: #910a39;
+  background: linear-gradient(110deg, #9d0c3d, #80072f);
+  color: #fff;
+}
+.expenses-cash-page .btn.primary:hover {
+  background: #ac1448;
+}
+.expenses-cash-page .cash-register-control > .btn {
+  min-height: 38px;
+  padding: 9px 17px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.expenses-cash-page > .cash-summary {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 15px;
+  margin-bottom: 23px;
+}
+.expenses-cash-page .cash-summary .stat-card {
+  position: relative;
+  min-width: 0;
+  min-height: 127px;
+  padding: 19px 15px 17px 70px;
+  border: 1px solid #e1d3de;
+  border-radius: 13px;
+  background: linear-gradient(125deg, #fff, #fdf9fc);
+  box-shadow: 0 3px 10px #85072e03;
+}
+.expenses-cash-page .cash-summary .stat-card > div {
+  display: block;
+}
+.expenses-cash-page .cash-summary .stat-card > div > span {
+  color: #65515e;
+  font-size: 11px;
+  font-weight: 650;
+}
+.expenses-cash-page .cash-summary .stat-card > div > svg {
+  position: absolute;
+  top: 20px;
+  left: 15px;
+  width: 43px;
+  height: 43px;
+  padding: 9px;
+  border-radius: 12px;
+  background: #fae9f1;
+  color: #8e0e3a;
+  stroke-width: 1.9;
+}
+.expenses-cash-page .cash-summary .stat-card h2 {
+  margin: 10px 0 0;
+  color: #362630;
+  font-size: 22px;
+  font-weight: 750;
+  line-height: 1.2;
+  letter-spacing: -0.5px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.expenses-cash-page .cash-summary .stat-card p {
+  margin-top: 9px;
+  color: #8c7584;
+  font-size: 10px;
+  line-height: 1.6;
+  white-space: normal;
+}
+.expenses-cash-page .cash-summary .cash-received {
+  border-color: #cce1d1;
+  background: linear-gradient(125deg, #fff, #f7fcf7);
+}
+.expenses-cash-page .cash-summary .cash-received > div > svg {
+  color: #2e8c36;
+  background: #e6f5e5;
+}
+.expenses-cash-page .cash-summary .cash-received h2 {
+  color: #2d8434;
+}
+.expenses-cash-page .cash-summary .cash-paid-out {
+  border-color: #f0c1ce;
+  background: linear-gradient(125deg, #fff, #fff7fa);
+}
+.expenses-cash-page .cash-summary .cash-paid-out > div > svg {
+  color: #c62e49;
+  background: #fce3e9;
+}
+.expenses-cash-page .cash-summary .cash-paid-out h2 {
+  color: #c52f4c;
+}
+.expenses-cash-page > .cash-tabs {
+  gap: 8px;
+  margin: 0 0 22px;
+  border-bottom: 1px solid #dfcdd9;
+}
+.expenses-cash-page > .cash-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 18px 14px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 12px 12px 0 0;
+  color: #86707f;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.expenses-cash-page > .cash-tabs button.active {
+  border-color: #900a36;
+  background: linear-gradient(120deg, #fae9f2, #fff8fc);
+  color: #8e1039;
+  font-weight: 700;
+}
+.expenses-cash-page > .cash-tabs button svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.8;
+}
+.expenses-cash-page > .card {
+  border: 1px solid #e7d8e2;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 4px 14px #72243e07;
+  overflow: hidden;
+}
+.expenses-cash-page > .card > .card-heading {
+  gap: 20px;
+  padding: 19px 21px 17px;
+}
+.expenses-cash-page > .card > .card-heading > div {
+  position: relative;
+  min-width: 0;
+  padding-left: 56px;
+}
+.expenses-cash-page > .card > .card-heading h3 {
+  color: #392330;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.expenses-cash-page > .card > .card-heading h3 > svg {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  transform: translateY(-50%);
+  width: 40px;
+  height: 42px;
+  padding: 8px;
+  border-radius: 12px;
+  background: #fae9f1;
+  color: #940d3c;
+  stroke-width: 1.8;
+}
+.expenses-cash-page > .card > .card-heading p {
+  margin-top: 5px;
+  color: #8d7785;
+  font-size: 11px;
+  line-height: 1.6;
+}
+.expenses-cash-page > .card > .card-heading > .btn {
+  min-height: 38px;
+  padding: 9px 16px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.expenses-cash-page > .card > .toolbar {
+  padding: 0 21px 12px;
+}
+.expenses-cash-page > .card .search {
+  flex: 0 1 420px;
+  width: 100%;
+  max-width: 420px;
+  min-width: 0;
+  min-height: 39px;
+  border: 1px solid #ddcfda;
+  border-radius: 9px;
+  background: #fff;
+  color: #98818e;
+}
+.expenses-cash-page > .card .search input {
+  min-width: 0;
+  padding: 9px 0;
+  font-size: 12px;
+}
+.expenses-cash-page > .card .search:focus-within {
+  border-color: #a7335e;
+  box-shadow: 0 0 0 3px #a7335e10;
+}
+.expenses-cash-page > .card > .empty {
+  min-height: 225px;
+  padding: 22px 20px 30px;
+  gap: 11px;
+}
+.expenses-cash-page > .card > .empty .empty-icon {
+  width: 60px;
+  height: 58px;
+  margin-bottom: 2px;
+  border: 1px solid #f0d3e1;
+  border-radius: 15px;
+  background: #fae6ef;
+  color: #930c39;
+}
+.expenses-cash-page > .card > .empty .empty-icon svg {
+  width: 33px;
+  height: 33px;
+  stroke-width: 1.8;
+}
+.expenses-cash-page > .card > .empty h3 {
+  color: #402432;
+  font-size: 17px;
+  font-weight: 700;
+}
+.expenses-cash-page > .card > .empty p {
+  max-width: 400px;
+  color: #967f8d;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.expenses-cash-page > .card > .table-scroll th {
+  padding: 13px 14px;
+  border-color: #eddae5;
+  background: #f7eaf2;
+  color: #734d62;
+  font-size: 11px;
+  font-weight: 650;
+}
+.expenses-cash-page > .card > .table-scroll td {
+  padding: 15px 14px;
+  border-color: #f0e3eb;
+  color: #624454;
+  font-size: 12px;
+}
+.expenses-cash-page > .card > .table-scroll tbody tr:hover {
+  background: #fffafd;
+}
+.expenses-cash-page > .card > .table-scroll .badge {
+  padding: 5px 9px;
+  border-radius: 15px;
+  font-size: 10px;
+}
+.expenses-cash-page > .card > .table-scroll .row-actions {
+  gap: 8px;
+}
+.expenses-cash-page > .card > .table-scroll .icon-btn {
+  width: 30px;
+  min-height: 30px;
+  border: 1px solid #ebd5e1;
+  border-radius: 8px;
+  background: #fdf4f8;
+  color: #946378;
+}
+.expenses-cash-page > .card > .table-scroll .icon-btn:hover {
+  background: #fae3ee;
+  border-color: #cb9ab2;
+}
+@media (max-width: 1250px) {
+  .expenses-cash-page > .cash-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 700px) {
+  .expenses-cash-page .expenses-page-heading {
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .expenses-cash-page .expenses-heading-icon {
+    flex-basis: 43px;
+    height: 43px;
+  }
+  .expenses-cash-page .expenses-heading-icon svg {
+    width: 26px;
+    height: 26px;
+  }
+  .expenses-cash-page .cash-register-control {
+    gap: 9px;
+  }
+  .expenses-cash-page .cash-register-control .date-chip {
+    gap: 7px;
+    padding-right: 10px;
+    font-size: 12px;
+  }
+  .expenses-cash-page .cash-register-control > .btn {
+    padding-inline: 12px;
+    font-size: 11px;
+  }
+  .expenses-cash-page .cash-summary .stat-card {
+    padding: 16px 12px 15px 57px;
+  }
+  .expenses-cash-page .cash-summary .stat-card > div > svg {
+    left: 12px;
+    top: 17px;
+    width: 34px;
+    height: 36px;
+    padding: 7px;
+  }
+  .expenses-cash-page .cash-summary .stat-card h2 {
+    font-size: 19px;
+  }
+  .expenses-cash-page > .cash-tabs {
+    gap: 0;
+    overflow-x: auto;
+  }
+  .expenses-cash-page > .cash-tabs button {
+    padding-inline: 12px;
+    gap: 7px;
+    font-size: 11px;
+  }
+  .expenses-cash-page > .card > .card-heading {
+    flex-wrap: wrap;
+    padding-inline: 16px;
+  }
+  .expenses-cash-page > .card > .card-heading h3 {
+    font-size: 16px;
+  }
+  .expenses-cash-page > .card > .toolbar {
+    padding-inline: 16px;
+  }
+}

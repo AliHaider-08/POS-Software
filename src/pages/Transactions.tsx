@@ -15,6 +15,9 @@ import {
   CheckCircle2,
   Clock3,
   AlertCircle,
+  ReceiptText,
+  CalendarDays,
+  ChevronDown,
 } from "lucide-react";
 import {
   api,
@@ -59,7 +62,7 @@ export function Sales() {
   const [detail, setDetail] = useState<Row | null>(null);
   const [returns, setReturns] = useState<Row | null>(null);
   return (
-    <>
+    <div className="sales-history-page">
       <PageHeading
         title="Sales history"
         subtitle="Every completed bill, with its payment and return history."
@@ -76,6 +79,7 @@ export function Sales() {
       <Section
         title="Sales invoices"
         subtitle="Click an invoice to view details and reprint its receipt."
+        icon={<ReceiptText aria-hidden="true" />}
       >
         <div className="toolbar wrap">
           <SearchBox
@@ -83,12 +87,17 @@ export function Sales() {
             onChange={setSearch}
             placeholder="Search invoice or customer…"
           />
-          <input
-            aria-label="Filter sale date"
-            type="date"
-            value={from}
-            onChange={(e) => setFrom(e.target.value)}
-          />
+          <div className={`sales-date-filter ${from ? "has-value" : ""}`}>
+            <CalendarDays className="sales-date-icon" aria-hidden="true" />
+            <input
+              aria-label="Filter sale date"
+              type="date"
+              value={from}
+              onChange={(e) => setFrom(e.target.value)}
+            />
+            {!from && <span aria-hidden="true">Date</span>}
+            <ChevronDown className="sales-date-chevron" aria-hidden="true" />
+          </div>
           <select
             aria-label="Filter payment method"
             value={method}
@@ -276,7 +285,7 @@ export function Sales() {
           onClose={() => setReturns(null)}
         />
       )}
-    </>
+    </div>
   );
 }
 function ReturnForm({
@@ -766,7 +775,7 @@ export function Inventory() {
           b.days_left <= Number(filter))),
   );
   return (
-    <>
+    <div className="inventory-page">
       <PageHeading
         title="Inventory & expiry"
         subtitle="Follow every batch, monitor freshness, and maintain accurate stock."
@@ -798,21 +807,21 @@ export function Inventory() {
           </>
         }
       />
-      <div className="stats-grid compact-stats">
+      <div className="stats-grid compact-stats inventory-summary">
         {[
           {
             name: "Stock valuation",
             value: money(
               batches.reduce((s: number, b: Row) => s + b.cost_remaining, 0),
             ),
-            icon: Boxes,
+            icon: Package,
           },
           {
             name: "Active batches",
             value: batches.filter(
               (b: Row) => b.remaining > 0 && b.status === "available",
             ).length,
-            icon: PackageIcon,
+            icon: Boxes,
           },
           {
             name: "Expiring within 7 days",
@@ -834,16 +843,18 @@ export function Inventory() {
             icon: AlertTriangle,
           },
         ].map((v) => (
-          <div className="stat-card" key={v.name}>
-            <div>
+          <div className="stat-card inventory-summary-card" key={v.name}>
+            <span className="inventory-summary-icon">
+              <v.icon size={24} aria-hidden="true" />
+            </span>
+            <div className="inventory-summary-copy">
               <span>{v.name}</span>
-              <v.icon size={20} />
+              <h2>{v.value}</h2>
             </div>
-            <h2>{v.value}</h2>
           </div>
         ))}
       </div>
-      <div className="tabs">
+      <div className="tabs inventory-tabs">
         <button
           className={tab === "batches" ? "active" : ""}
           onClick={() => setTab("batches")}
@@ -866,7 +877,7 @@ export function Inventory() {
       {tab === "purchases" ? (
         <PurchaseHistory />
       ) : (
-        <section className="card">
+        <section className="card inventory-register">
           {tab === "movements" && (
             <div className="card-heading">
               <div>
@@ -994,7 +1005,9 @@ export function Inventory() {
                           Math.round((b.remaining * b.selling_price) / 1000) -
                           b.cost_remaining;
                         return (
-                          <div className="inventory-profit">
+                          <div
+                            className={`inventory-profit ${profit < 0 ? "negative" : profit > 0 ? "positive" : "neutral"}`}
+                          >
                             <b
                               className={
                                 profit < 0
@@ -1186,9 +1199,6 @@ export function Inventory() {
           </Form>
         </Modal>
       )}
-    </>
+    </div>
   );
-}
-function PackageIcon() {
-  return <Boxes size={20} />;
 }

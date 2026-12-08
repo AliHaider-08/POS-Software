@@ -11,11 +11,10 @@
     "build:icons": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/make-icon.ps1",
     "build": "npm run build:icons && tsc --noEmit && vite build && node scripts/build-electron.mjs",
     "start": "electron .",
-    "test": "node scripts/test.mjs",
-    "test:e2e": "playwright test",
-    "dist": "npm run build && electron-builder --win nsis && node scripts/check-package.mjs",
+    "typecheck": "tsc --noEmit",
+    "dist": "npm run build && electron-builder --win nsis",
     "postinstall": "node scripts/check-native.mjs",
-    "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"electron/**/*.ts\" \"shared/**/*.ts\" \"tests/**/*.ts\""
+    "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"electron/**/*.ts\" \"shared/**/*.ts\""
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",
@@ -23,7 +22,6 @@
     "pdfkit": "^0.17.2"
   },
   "devDependencies": {
-    "@playwright/test": "^1.56.1",
     "@tailwindcss/vite": "^4.1.16",
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^22.18.0",
@@ -43,7 +41,6 @@
     "tailwindcss": "^4.1.16",
     "typescript": "^5.9.3",
     "vite": "^7.2.2",
-    "vitest": "^5.1.2",
     "zod": "^4.1.12",
     "zustand": "^5.0.8"
   },

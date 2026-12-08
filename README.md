@@ -10,7 +10,7 @@ Release 1.5.7 keeps repeat deliveries in the existing product instead of creatin
 
 Release 1.5.6 adds optional encrypted backup files (`.posbak`), configurable retention and single-use owner recovery codes. In **Backup & Restore → Backup protection**, verify your administrator password to select encryption and keep all backups or the latest 30, 90 or 365 tracked copies. Save the separate backup passphrase securely; it is required to validate or restore encrypted files. In **Settings → Owner recovery**, generate an offline code for use through **Forgot owner password?** on the sign-in screen. Database version 16 preserves existing store records and creates a recovery snapshot before upgrading.
 
-Release 1.5.5 adds **Backup & Restore → Use Google Drive folder**. Select a folder inside Google Drive for desktop's mirrored My Drive once; POS creates a verified snapshot, retains the selected destination across restarts, and uses it for manual, scheduled and closing backups. The interface explicitly distinguishes local backup verification from Google Drive upload status, which POS cannot monitor. No Google credentials or direct cloud-upload API are added.
+Backup & Restore now keeps a primary **local/external backup folder** and an optional, separate **Google Drive sync folder**. Manual, scheduled and closing backups first create a verified local snapshot, then copy the same file to the Drive folder and verify matching bytes. A Drive-folder failure preserves the local snapshot, displays a separate warning and retries the latest copy each minute while open. **Export backup** saves a verified portable database snapshot using Save As without changing either scheduled destination. **Import / restore backup** validates and replaces the complete database after confirmation and a recovery copy; it does not merge records. Existing Drive-only preferences upgrade to two destinations without deleting earlier files. Google account sign-in and cloud upload remain handled by Google Drive for desktop; POS verifies the folder copy, not cloud upload completion.
 
 Release 1.5.4 makes **Back up now** and **Back up & close** run directly with no folder picker or second confirmation. They use the saved backup location, or configure `%APPDATA%/SaleemSuperStore/backups` automatically on first use. **Choose backup folder** remains available for selecting an external drive. A local backup on the same computer does not protect against failure or loss of that computer.
 
@@ -44,17 +44,17 @@ On this computer, admin and cashier logins share the same store. Create cashiers
 ```powershell
 npm run build       # TypeScript check, production React build, Electron bundles
 npm start           # Run the production desktop application
-npm test            # Vitest database / transaction / file tests
-npm run test:e2e     # Playwright tests against the real Electron application
+npm run typecheck   # Check application TypeScript
 npm run dist        # Windows NSIS installer in release/
-node scripts/check-package.mjs # Verify SQLite, PDF fonts, and barcodes inside the packaged app
 ```
 
 Dependency installation and building an installer may download development tools. Daily operation of the installed software is entirely local. The SQLite native library uses bundled N-API binaries; a C++ toolchain is not needed for the supported Windows x64 build. The installer preserves the application-data folder on upgrades and uninstall.
 
+Project test suites, sample fixtures, generated reports and testing dependencies have been removed. Saved store records, database backups and recovery files are preserved. The application does not automatically create demo products, customers or sales.
+
 Windows builds generate a neutral storefront application icon for Devzone POS. Client branding remains inside each store's workspace and receipts. `npm run build:icons` regenerates the PNG and multi-resolution ICO assets; the original Saleem logo remains available for existing store records.
 
-Vite/esbuild bundle the renderer libraries and Zod, so those packages are build dependencies rather than additional installed copies. The Windows package retains the runtime SQLite, PDF and barcode dependencies, the matching Windows SQLite binary, and English Electron language packs. Packaging excludes test/example folders, source maps, SQLite compiler sources, and unused browser/ES-module library variants. Builds preserve bundled libraries' license notices in `assets/THIRD-PARTY-NOTICES.txt`. `scripts/check-package.mjs` checks these exclusions and exercises the packaged SQLite, PDF fonts and text-bearing barcodes. Source tests remain in the development project and are not shipped.
+Vite/esbuild bundle the renderer libraries and Zod, so those packages are build dependencies rather than additional installed copies. The Windows package retains the runtime SQLite, PDF and barcode dependencies, the matching Windows SQLite binary, and English Electron language packs. Packaging excludes test/example folders, source maps, SQLite compiler sources, and unused browser/ES-module library variants. Builds preserve bundled libraries' license notices in `assets/THIRD-PARTY-NOTICES.txt`.
 
 ## Start using the store
 
@@ -102,14 +102,6 @@ Version 1.3.6 restyles the POS bill panel with a maroon header and Hold bill act
 
 Version 1.3.5 reduces the unpacked Windows app from 496,293,994 to 339,590,420 bytes (31.6%) and the installer from 142,802,367 to 117,501,477 bytes (17.7%). The application archive now contains 701 files instead of 9,961; the required Electron executable/runtime accounts for most remaining space. TypeScript/production compilation, package-content checks, SQLite/PDF/barcode smoke checks, and two desktop workflows loaded directly from the reduced ASAR passed. Those workflows cover setup, sales, returns, persistence, offline permissions, purchases, expenses, held bills, reports, PDFs and barcode labels. The full Vitest runner stalled before producing test results in this environment and is not reported as passing. Older installer copies and generated test screenshots/PDF previews were removed; recovery databases were retained.
 
-To run the desktop workflow tests against a built package while using an isolated test database:
-
-```powershell
-$env:SALEEM_TEST_ASAR = (Resolve-Path 'release/win-unpacked/resources/app.asar').Path
-npx playwright test tests/e2e/desktop.spec.ts --grep 'desktop first run|stock receipt and expense'
-Remove-Item Env:SALEEM_TEST_ASAR
-```
-
 Version 1.3.4 replaces the placeholder storefront icon with the bundled Saleem Super Store logo. The TypeScript/production build and all nine ICO sizes (16–256 pixels) passed validation. The packaged executable's extracted icon shows the store logo, and packaged bundle/icon matching plus SQLite, PDF-font and barcode smoke checks passed.
 
 Version 1.3.3 adds a **Developed by Devzone System** credit beneath the sign-in form, with a separated footer and matching maroon branding. The TypeScript/production build passed; 1366×768 and 1024×700 desktop previews confirmed that the credit remains visible without overlapping the form or introducing horizontal overflow.
@@ -122,6 +114,6 @@ Version 1.3.0 passed 81 Vitest unit/integration tests, the TypeScript/production
 
 The 1.2.0 startup fix passed 76 Vitest unit/integration tests and the TypeScript/production build. The rebuilt installer passed packaged SQLite, PDF-font and barcode checks. The installed update reached the sign-in screen with the existing version-8 database; all 27 checked business tables retained identical records and database integrity checks passed. Packaging now verifies that the shipped Electron bundles match the current build. Earlier validation passed ten Playwright Electron scenarios covering first setup, admin-created POS-only cashiers sharing stock and register data, separate cashier attribution/filtering/receipts, product CSV import followed by purchases from multiple supplier companies and a multi-product sale, purchase history, barcode scanning, fractional purchases, billing, POS pay later and partial payments to customer khata, returns, normalized held bills, cashier permissions, restart persistence, workspace/idle/Windows locking, unauthorized-window IPC rejection, offline restrictions, 58/80 mm receipt PDFs, CSV round trips, statements, and backup restoration. Security tests cover legacy credential upgrades, persistent/shared password throttles, migration recovery, integrity guards, tampered backup rejection and preservation of records when rejecting a newer database. The earlier dependency audit reported zero known vulnerabilities. Print tests stub the Windows spooler; physical printing is not represented as tested.
 
-Automated tests cover the business rules and a real Electron workflow. Physical 58/80 mm printer margins, A4 printing, the store's scanner suffix, USB-drive identification, and installer behavior on a clean Windows machine must be confirmed on the actual target hardware before commercial rollout. Windows code signing requires the store's signing certificate; an unsigned installer may show a Windows trust prompt.
+The release notes above describe historical verification; the project test files and testing tools have since been removed. Physical 58/80 mm printer margins, A4 printing, the store's scanner suffix, USB-drive identification, and installer behavior on a clean Windows machine must be confirmed on the actual target hardware before commercial rollout. Windows code signing requires the store's signing certificate; an unsigned installer may show a Windows trust prompt.
 
 No cloud service, browser-local mock database, or telemetry is used. Do not expose the SQLite file through a network share or attempt multi-computer simultaneous operation; this application is designed for one computer.

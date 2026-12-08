@@ -17,11 +17,28 @@ import {
   HardDrive,
   Cloud,
   LockKeyhole,
+  Coins,
+  ArrowDown,
+  ArrowUp,
+  ArrowLeftRight,
+  CalendarDays,
+  Calculator,
+  Tag,
+  Database,
+  Store,
+  Users,
+  History,
+  ReceiptText,
+  Boxes,
+  KeyRound,
+  ChartNoAxesCombined,
+  ListFilter,
 } from "lucide-react";
 import {
   Badge,
   Confirm,
   day,
+  Empty,
   Field,
   Form,
   Modal,
@@ -52,37 +69,44 @@ export function ExpensesCash() {
   );
   const [cashAction, setCashAction] = useState("");
   return (
-    <>
-      <PageHeading
-        title="Expenses & cash"
-        subtitle="Keep track of your spending and reconcile your daily cash register."
-        actions={
-          <>
-            <span className="date-chip">
-              <span className={`status-dot ${cash?.session ? "" : "closed"}`} />
-              {cash?.session ? "Register open" : "Register closed"}
-            </span>
-            {cash?.session ? (
-              <button
-                className="btn primary"
-                onClick={() => setCashAction("close")}
-              >
-                Close register
-              </button>
-            ) : (
-              <button
-                className="btn primary"
-                onClick={() => setCashAction("open")}
-              >
-                <Plus size={16} />
-                Open register
-              </button>
-            )}
-          </>
-        }
-      />
-      <div className="stats-grid compact-stats">
-        <div className="stat-card">
+    <div className="expenses-cash-page">
+      <div className="expenses-page-heading">
+        <span className="expenses-heading-icon">
+          <Wallet aria-hidden="true" />
+        </span>
+        <PageHeading
+          title="Expenses & cash"
+          subtitle="Keep track of your spending and reconcile your daily cash register."
+          actions={
+            <div
+              className={`cash-register-control ${cash?.session ? "is-open" : "is-closed"}`}
+            >
+              <span className="date-chip">
+                <Calculator aria-hidden="true" />
+                {cash?.session ? "Register open" : "Register closed"}
+              </span>
+              {cash?.session ? (
+                <button
+                  className="btn primary"
+                  onClick={() => setCashAction("close")}
+                >
+                  Close register
+                </button>
+              ) : (
+                <button
+                  className="btn primary"
+                  onClick={() => setCashAction("open")}
+                >
+                  <Plus size={16} />
+                  Open register
+                </button>
+              )}
+            </div>
+          }
+        />
+      </div>
+      <div className="stats-grid compact-stats cash-summary">
+        <div className="stat-card cash-available">
           <div>
             <span>Cash available</span>
             <Wallet size={20} />
@@ -94,16 +118,18 @@ export function ExpensesCash() {
               : "Open the register to record cash"}
           </p>
         </div>
-        <div className="stat-card">
+        <div className="stat-card cash-opening">
           <div>
             <span>Opening cash</span>
+            <Coins size={20} aria-hidden="true" />
           </div>
           <h2>{money(cash?.session?.opening)}</h2>
           <p>{cash?.session?.opened_at || "No open session"}</p>
         </div>
-        <div className="stat-card">
+        <div className="stat-card cash-received">
           <div>
             <span>Cash received</span>
+            <ArrowDown size={20} aria-hidden="true" />
           </div>
           <h2>
             {money(
@@ -114,9 +140,10 @@ export function ExpensesCash() {
           </h2>
           <p>Sales, collections & udhar received</p>
         </div>
-        <div className="stat-card">
+        <div className="stat-card cash-paid-out">
           <div>
             <span>Cash paid out</span>
+            <ArrowUp size={20} aria-hidden="true" />
           </div>
           <h2>
             {money(
@@ -128,12 +155,13 @@ export function ExpensesCash() {
           <p>Stock, expenses, refunds & udhar paid</p>
         </div>
       </div>
-      <div className="tabs">
+      <div className="tabs cash-tabs">
         {user?.role === "admin" && (
           <button
             className={tab === "expenses" ? "active" : ""}
             onClick={() => setTab("expenses")}
           >
+            <Tag size={17} aria-hidden="true" />
             Expenses
           </button>
         )}
@@ -141,12 +169,14 @@ export function ExpensesCash() {
           className={tab === "cash" ? "active" : ""}
           onClick={() => setTab("cash")}
         >
+          <ArrowLeftRight size={17} aria-hidden="true" />
           Cash movements
         </button>
         <button
           className={tab === "sessions" ? "active" : ""}
           onClick={() => setTab("sessions")}
         >
+          <CalendarDays size={17} aria-hidden="true" />
           Register history
         </button>
       </div>
@@ -156,6 +186,13 @@ export function ExpensesCash() {
         <State loading={loading} error={error}>
           <Section
             title={tab === "cash" ? "Cash movements" : "Cash register history"}
+            icon={
+              tab === "cash" ? (
+                <ArrowLeftRight aria-hidden="true" />
+              ) : (
+                <CalendarDays aria-hidden="true" />
+              )
+            }
             actions={
               tab === "cash" && user?.role === "admin" && cash?.session ? (
                 <button
@@ -292,7 +329,7 @@ export function ExpensesCash() {
           </Form>
         </Modal>
       )}
-    </>
+    </div>
   );
 }
 function Expenses() {
@@ -306,6 +343,7 @@ function Expenses() {
       <Section
         title="Expense records"
         subtitle="Voided expenses remain in your records for traceability."
+        icon={<FileText aria-hidden="true" />}
         actions={
           <button className="btn primary" onClick={() => setEdit({})}>
             <Plus size={17} />
@@ -317,56 +355,64 @@ function Expenses() {
           <SearchBox value={search} onChange={setSearch} />
         </div>
         <State loading={loading} error={error}>
-          <Table
-            rows={(rows || []).filter((r) =>
-              `${r.category} ${r.description} ${r.date}`
-                .toLowerCase()
-                .includes(search.toLowerCase()),
-            )}
-            columns={[
-              { key: "date", label: "Date" },
-              { key: "category", label: "Category" },
-              { key: "description", label: "Description" },
-              { key: "payment_method", label: "Payment" },
-              {
-                key: "amount",
-                label: "Amount",
-                render: (r) => money(r.amount),
-              },
-              {
-                key: "voided",
-                label: "Status",
-                render: (r) => (
-                  <Badge tone={r.voided ? "neutral" : "green"}>
-                    {r.voided ? "Voided" : "Recorded"}
-                  </Badge>
-                ),
-              },
-              {
-                key: "actions",
-                label: "Actions",
-                render: (r) =>
-                  !r.voided && (
-                    <div className="row-actions">
-                      <button
-                        className="icon-btn"
-                        title="Edit expense"
-                        onClick={() => setEdit(r)}
-                      >
-                        <Pencil size={16} />
-                      </button>
-                      <button
-                        className="icon-btn"
-                        title="Void expense"
-                        onClick={() => setRemove(r)}
-                      >
-                        <Ban size={16} />
-                      </button>
-                    </div>
+          {rows?.length === 0 ? (
+            <Empty
+              title="No expense records yet"
+              detail="Your saved expenses will appear here."
+            />
+          ) : (
+            <Table
+              rows={(rows || []).filter((r) =>
+                `${r.category} ${r.description} ${r.date}`
+                  .toLowerCase()
+                  .includes(search.toLowerCase()),
+              )}
+              empty="No expenses match your search"
+              columns={[
+                { key: "date", label: "Date" },
+                { key: "category", label: "Category" },
+                { key: "description", label: "Description" },
+                { key: "payment_method", label: "Payment" },
+                {
+                  key: "amount",
+                  label: "Amount",
+                  render: (r) => money(r.amount),
+                },
+                {
+                  key: "voided",
+                  label: "Status",
+                  render: (r) => (
+                    <Badge tone={r.voided ? "neutral" : "green"}>
+                      {r.voided ? "Voided" : "Recorded"}
+                    </Badge>
                   ),
-              },
-            ]}
-          />
+                },
+                {
+                  key: "actions",
+                  label: "Actions",
+                  render: (r) =>
+                    !r.voided && (
+                      <div className="row-actions">
+                        <button
+                          className="icon-btn"
+                          title="Edit expense"
+                          onClick={() => setEdit(r)}
+                        >
+                          <Pencil size={16} />
+                        </button>
+                        <button
+                          className="icon-btn"
+                          title="Void expense"
+                          onClick={() => setRemove(r)}
+                        >
+                          <Ban size={16} />
+                        </button>
+                      </div>
+                    ),
+                },
+              ]}
+            />
+          )}
         </State>
       </Section>
       {edit && (
@@ -514,7 +560,7 @@ export function Reports() {
     ).catch(() => {});
   }
   return (
-    <>
+    <div className="reports-page">
       <PageHeading
         title="Reports & analytics"
         subtitle="Understand your sales, stock, and finances from actual business records."
@@ -537,18 +583,23 @@ export function Reports() {
           )
         }
       />
-      <section className="card report-filters">
-        <select
-          aria-label="Select report"
-          value={type}
-          onChange={(e) => setType(e.target.value)}
-        >
-          {reports.map(([v, label]) => (
-            <option key={v} value={v}>
-              {label}
-            </option>
-          ))}
-        </select>
+      <section
+        className={`card report-filters ${type === "profit" ? "private-report-filters" : ""}`}
+      >
+        <div className="report-type-picker">
+          <ListFilter size={17} aria-hidden="true" />
+          <select
+            aria-label="Select report"
+            value={type}
+            onChange={(e) => setType(e.target.value)}
+          >
+            {reports.map(([v, label]) => (
+              <option key={v} value={v}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
         {type !== "profit" && (
           <>
             <label className="field">
@@ -606,6 +657,7 @@ export function Reports() {
       ) : (
         <Section
           title={reports.find((r) => r[0] === type)?.[1] || "Report"}
+          icon={<ChartNoAxesCombined aria-hidden="true" />}
           subtitle={
             [
               "stock",
@@ -632,7 +684,7 @@ export function Reports() {
         CSV financial values are integer paisa; quantities are thousandths of a
         selling unit. PDF reports display PKR and selling units.
       </p>
-    </>
+    </div>
   );
 }
 export function Backups() {
@@ -640,7 +692,8 @@ export function Backups() {
   const [busy, setBusy] = useState(false);
   const [restore, setRestore] = useState(false);
   const [backupPassphrase, setBackupPassphrase] = useState("");
-  const protectedBackup = !!data?.directory && !!data?.last && !data?.error;
+  const protectedBackup =
+    !!data?.directory && !!data?.last && !data?.error && !data?.drive?.error;
   useEffect(() => {
     const timer = setInterval(() => useApp.getState().refresh(), 60 * 1000);
     return () => clearInterval(timer);
@@ -667,23 +720,44 @@ export function Backups() {
     }
   }
   return (
-    <>
-      <PageHeading
-        title="Backup & restore"
-        subtitle="Protect your business records with verified, versioned backups."
-        actions={
-          <button
-            className="btn primary"
-            disabled={busy}
-            onClick={() =>
-              operation("backup.create", "Backup created and verified")
-            }
-          >
-            <DatabaseBackup size={17} />
-            Back up now
-          </button>
-        }
-      />
+    <div className="backups-page">
+      <div className="backup-page-heading">
+        <span className="backup-heading-icon">
+          <Database aria-hidden="true" />
+        </span>
+        <PageHeading
+          title="Backup & restore"
+          subtitle="Protect your business records with verified, versioned backups."
+          actions={
+            <div className="backup-heading-actions">
+              <button
+                className="btn"
+                disabled={busy}
+                onClick={() =>
+                  operation("backup.export", "Backup exported and verified")
+                }
+              >
+                <Download size={17} /> Export backup
+              </button>
+              <button
+                className="btn primary"
+                disabled={busy}
+                onClick={() =>
+                  operation(
+                    "backup.create",
+                    data?.drive?.directory
+                      ? "Local backup created and verified. See Google Drive copy status below."
+                      : "Backup created and verified",
+                  )
+                }
+              >
+                <DatabaseBackup size={17} />
+                Back up now
+              </button>
+            </div>
+          }
+        />
+      </div>
       <State loading={loading} error={error}>
         {data && (
           <>
@@ -701,12 +775,15 @@ export function Backups() {
                 <h3>
                   {protectedBackup
                     ? "Automatic backups are enabled"
-                    : data.directory
-                      ? "Your backup folder needs attention"
-                      : "Create your first backup"}
+                    : data.drive?.error && !data.error
+                      ? "Local backup saved; Google Drive copy needs attention"
+                      : data.directory
+                        ? "Your backup folder needs attention"
+                        : "Create your first backup"}
                 </h3>
                 <p>
                   {data.error ||
+                    data.drive?.error ||
                     (protectedBackup
                       ? "A verified backup is saved every hour and when a new day starts, while the app is open and the folder is available."
                       : "Select Back up now to save directly to the app’s local backup folder. Choose backup folder to use an external drive instead.")}
@@ -716,13 +793,14 @@ export function Backups() {
                 {protectedBackup ? "Protected" : "Action needed"}
               </Badge>
             </div>
-            <div className="two-columns">
+            <div className="two-columns backup-columns">
               <Section
-                title="Backup settings"
-                subtitle="Save copies locally, on a USB drive, or in a Google Drive sync folder."
+                title="Local backup settings"
+                subtitle="Keep your primary backup on this computer or an external drive. Add a separate Google Drive copy below."
+                icon={<FolderOpen aria-hidden="true" />}
               >
                 <div className="settings-block">
-                  <label>Backup location</label>
+                  <label>Local backup location</label>
                   <div className="path-box">
                     <HardDrive size={18} />
                     <span>{data.directory || "No backup folder selected"}</span>
@@ -742,19 +820,26 @@ export function Backups() {
                   </button>
                   <dl>
                     <div>
-                      <dt>Backup destination</dt>
-                      <dd>
-                        {data.provider === "google-drive"
-                          ? "Google Drive sync folder"
-                          : "Local or external folder"}
-                      </dd>
+                      <dt>
+                        <Database size={17} aria-hidden="true" />
+                        Backup destination
+                      </dt>
+                      <dd>Local or external folder</dd>
                     </div>
                     <div>
-                      <dt>Schedule</dt>
+                      <dt>
+                        <CalendarDays size={17} aria-hidden="true" />
+                        Schedule
+                      </dt>
                       <dd>Every hour & each new day, while the app is open</dd>
                     </div>
-                    <div>
-                      <dt>Last successful backup</dt>
+                    <div
+                      className={data.last ? "backup-last-success" : undefined}
+                    >
+                      <dt>
+                        <CheckCircle2 size={17} aria-hidden="true" />
+                        Last successful backup
+                      </dt>
                       <dd>
                         {data.last
                           ? new Date(data.last).toLocaleString("en-PK")
@@ -762,7 +847,10 @@ export function Backups() {
                       </dd>
                     </div>
                     <div>
-                      <dt>Versions kept</dt>
+                      <dt>
+                        <DatabaseBackup size={17} aria-hidden="true" />
+                        Versions kept
+                      </dt>
                       <dd>
                         {data.retention
                           ? `Latest ${data.retention} tracked backups`
@@ -775,46 +863,12 @@ export function Backups() {
                     includes all saved records up to that time. Keep the folder
                     available while the app is open.
                   </p>
-                  <div className="settings-block">
-                    <label>Google Drive backup</label>
-                    <p>
-                      Install Google Drive for desktop, sign in with the
-                      client’s account, and select Mirror files. Create a
-                      private POS Backups folder inside My Drive, then select
-                      that folder below.
-                    </p>
-                    <button
-                      className="btn"
-                      disabled={busy}
-                      onClick={() =>
-                        operation(
-                          "backup.chooseGoogleDrive",
-                          "Google Drive folder saved and local backup verified. Check Google Drive for upload status.",
-                        )
-                      }
-                    >
-                      <Cloud size={17} /> Use Google Drive folder
-                    </button>
-                    <p className="muted">
-                      Setup is needed once. Back up now, automatic backups and
-                      Back up & close will use the saved folder without asking
-                      again. Keep the active database in its current location.
-                    </p>
-                    {data.provider === "google-drive" && (
-                      <div className="info-banner" role="status">
-                        Local backup files are verified by POS. Cloud upload is
-                        handled by Google Drive for desktop and is not verified
-                        here. Keep Drive running with internet access and
-                        confirm syncing finishes before shutting down the
-                        computer.
-                      </div>
-                    )}
-                  </div>
                 </div>
               </Section>
               <Section
                 title="Database health & recovery"
-                subtitle="Validate records before restoring a backup."
+                subtitle="Import a full database backup, or check your saved records."
+                icon={<Database aria-hidden="true" />}
               >
                 <div className="settings-block">
                   <div className="health-row">
@@ -826,7 +880,7 @@ export function Backups() {
                     <Badge tone="green">Checked</Badge>
                   </div>
                   <div className="path-box">
-                    <LockKeyhole size={17} />
+                    <Database size={17} />
                     <span>{data.database}</span>
                   </div>
                   <p className="muted">
@@ -834,49 +888,136 @@ export function Backups() {
                     The integrity check confirms its health. Backup copies are
                     saved separately in your chosen folder.
                   </p>
+                  <p className="muted">
+                    Export backup saves a portable copy wherever you choose.
+                    Import / restore replaces current records with a selected
+                    backup; a recovery copy is saved first. Records are not
+                    merged.
+                  </p>
                   <div className="button-stack">
                     <label className="field">
                       <span>Backup passphrase (encrypted files only)</span>
-                      <input
-                        aria-label="Backup passphrase (encrypted files only)"
-                        type="password"
-                        autoComplete="off"
-                        value={backupPassphrase}
-                        onChange={(e) => setBackupPassphrase(e.target.value)}
-                      />
+                      <div className="backup-passphrase-input">
+                        <LockKeyhole size={17} aria-hidden="true" />
+                        <input
+                          aria-label="Backup passphrase (encrypted files only)"
+                          type="password"
+                          autoComplete="off"
+                          value={backupPassphrase}
+                          onChange={(e) => setBackupPassphrase(e.target.value)}
+                        />
+                      </div>
                     </label>
-                    <button
-                      className="btn"
-                      disabled={busy}
-                      onClick={() =>
-                        operation("backup.integrity", "Integrity verified")
-                      }
-                    >
-                      <ShieldCheck size={17} />
-                      Run full integrity check
-                    </button>
-                    <button
-                      className="btn"
-                      disabled={busy}
-                      onClick={() =>
-                        operation("backup.validate", "Backup validated")
-                      }
-                    >
-                      <CheckCircle2 size={17} />
-                      Validate a backup file
-                    </button>
-                    <button
-                      className="btn danger-outline"
-                      disabled={busy}
-                      onClick={() => setRestore(true)}
-                    >
-                      <RotateCcw size={17} />
-                      Restore previous backup
-                    </button>
+                    <div className="backup-recovery-actions">
+                      <button
+                        className="btn"
+                        disabled={busy}
+                        onClick={() =>
+                          operation("backup.integrity", "Integrity verified")
+                        }
+                      >
+                        <ShieldCheck size={17} />
+                        Run full integrity check
+                      </button>
+                      <button
+                        className="btn"
+                        disabled={busy}
+                        onClick={() =>
+                          operation("backup.validate", "Backup validated")
+                        }
+                      >
+                        <CheckCircle2 size={17} />
+                        Validate a backup file
+                      </button>
+                      <button
+                        className="btn danger-outline"
+                        disabled={busy}
+                        onClick={() => setRestore(true)}
+                      >
+                        <RotateCcw size={17} />
+                        Import / restore backup
+                      </button>
+                    </div>
                   </div>
                 </div>
               </Section>
             </div>
+            <Section
+              title="Google Drive backup"
+              subtitle="An additional copy alongside your local backups. Account sign-in happens in Google Drive for desktop."
+              icon={<Cloud aria-hidden="true" />}
+            >
+              <div className="settings-block backup-drive-settings">
+                <p>
+                  Install Google Drive for desktop, sign in with your account,
+                  and select Mirror files. Create a private POS Backups folder
+                  inside My Drive, then select that folder below.
+                </p>
+                <label>Google Drive sync folder</label>
+                <div className="path-box">
+                  <Cloud size={17} />
+                  <span>
+                    {data.drive?.directory || "No Google Drive folder selected"}
+                  </span>
+                </div>
+                <div className="backup-heading-actions">
+                  <button
+                    className="btn"
+                    disabled={busy}
+                    onClick={() =>
+                      operation(
+                        "backup.chooseGoogleDrive",
+                        "Local backup and Google Drive folder copy verified. Check Google Drive for upload status.",
+                      )
+                    }
+                  >
+                    <Cloud size={17} /> Use Google Drive folder
+                  </button>
+                  {data.drive?.directory && (
+                    <button
+                      className="btn"
+                      disabled={busy}
+                      onClick={() =>
+                        operation(
+                          "backup.disconnectGoogleDrive",
+                          "Drive copies stopped. Existing backup files are preserved.",
+                        )
+                      }
+                    >
+                      Stop Drive copies
+                    </button>
+                  )}
+                </div>
+                <p className="muted">
+                  Setup is needed once. Back up now, automatic backups and Back
+                  up & close save locally and also copy to this folder when
+                  configured. If the Drive folder is unavailable, the local
+                  backup is kept and the latest copy retries automatically while
+                  the app is open.
+                </p>
+                {data.drive?.directory && (
+                  <>
+                    <p>
+                      <b>Last verified folder copy: </b>
+                      {data.drive.last
+                        ? new Date(data.drive.last).toLocaleString("en-PK")
+                        : "Not copied yet"}
+                    </p>
+                    {data.drive.error && (
+                      <div className="info-banner" role="alert">
+                        {data.drive.error}
+                      </div>
+                    )}
+                    <div className="info-banner" role="status">
+                      Local backup files are verified by POS. Cloud upload is
+                      handled by Google Drive for desktop and is not verified
+                      here. Keep Drive running with internet access and confirm
+                      syncing finishes before shutting down the computer.
+                    </div>
+                  </>
+                )}
+              </div>
+            </Section>
             <BackupProtection
               encrypted={data.encrypted}
               retention={data.retention}
@@ -886,7 +1027,8 @@ export function Backups() {
             )}
             <Section
               title="Backup versions"
-              subtitle="Dated, verified copies of your records in the chosen backup folder."
+              subtitle="Dated copies in your local backup folder. Google Drive receives matching copies while configured."
+              icon={<DatabaseBackup aria-hidden="true" />}
             >
               <Table
                 rows={data.versions}
@@ -939,7 +1081,7 @@ export function Backups() {
           </p>
         </Confirm>
       )}
-    </>
+    </div>
   );
 }
 export function SettingsPage() {
@@ -949,29 +1091,30 @@ export function SettingsPage() {
     user?.role === "admin" ? "business" : "password",
   );
   return (
-    <>
+    <div className="settings-page">
       <PageHeading
         title="Settings"
         subtitle={`Make your workspace work for your store. · Version ${info?.version || "…"}`}
       />
-      <div className="tabs">
+      <div className="tabs settings-tabs">
         {(user?.role === "admin"
-          ? [
-              ["business", "Business & POS"],
-              ["devices", "Printer & scanner"],
-              ["users", "User accounts"],
-              ["audit", "Audit & login history"],
-              ["privacy", "Financial privacy"],
-              ["recovery", "Owner recovery"],
-              ["password", "Change password"],
-            ]
-          : [["password", "Change password"]]
-        ).map(([v, label]) => (
+          ? ([
+              ["business", "Business & POS", Store],
+              ["devices", "Printer & scanner", Printer],
+              ["users", "User accounts", Users],
+              ["audit", "Audit & login history", History],
+              ["privacy", "Financial privacy", LockKeyhole],
+              ["recovery", "Owner recovery", KeyRound],
+              ["password", "Change password", ShieldCheck],
+            ] as const)
+          : ([["password", "Change password", ShieldCheck]] as const)
+        ).map(([v, label, Icon]) => (
           <button
             className={tab === v ? "active" : ""}
             onClick={() => setTab(v)}
             key={v}
           >
+            <Icon size={15} aria-hidden="true" />
             {label}
           </button>
         ))}
@@ -992,6 +1135,7 @@ export function SettingsPage() {
         <Section
           title="Change your password"
           subtitle="Choose a password or passphrase with at least 12 characters."
+          icon={<LockKeyhole aria-hidden="true" />}
         >
           <Form
             submit="Change password"
@@ -1028,7 +1172,7 @@ export function SettingsPage() {
           </Form>
         </Section>
       )}
-    </>
+    </div>
   );
 }
 function BusinessSettings() {
@@ -1071,6 +1215,7 @@ function BusinessSettings() {
             <Section
               title="Business details"
               subtitle="These appear on your receipts and reports."
+              icon={<Store aria-hidden="true" />}
             >
               <div className="settings-block">
                 <div className="logo-row">
@@ -1134,6 +1279,7 @@ function BusinessSettings() {
             <Section
               title="Receipt & payments"
               subtitle="Receipt details and payment methods."
+              icon={<ReceiptText aria-hidden="true" />}
             >
               <div className="settings-block">
                 <p className="muted">
@@ -1162,6 +1308,7 @@ function BusinessSettings() {
             <Section
               title="Cashier permissions"
               subtitle="Administrators always retain full access."
+              icon={<Users aria-hidden="true" />}
             >
               <div className="settings-block">
                 <Field
@@ -1187,6 +1334,7 @@ function BusinessSettings() {
             <Section
               title="Stock & expiry"
               subtitle="FEFO is enforced for every sale."
+              icon={<Boxes aria-hidden="true" />}
             >
               <div className="settings-block">
                 <Field
@@ -1222,6 +1370,7 @@ function UserSettings() {
       <Section
         title="User accounts"
         subtitle="Create POS-only cashier accounts connected to this store's products and inventory."
+        icon={<Users aria-hidden="true" />}
         actions={
           <button className="btn primary" onClick={() => setEdit({})}>
             <Plus size={16} />
@@ -1356,6 +1505,7 @@ function Audit() {
     <Section
       title="Audit & login history"
       subtitle="Recorded activity, failed logins, and important changes."
+      icon={<History aria-hidden="true" />}
     >
       <div className="toolbar">
         <SearchBox value={search} onChange={setSearch} />

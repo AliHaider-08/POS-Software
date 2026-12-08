@@ -23,6 +23,10 @@ import { openDatabase } from "./database";
 import { StoreService } from "./service";
 import {
   configureBackup,
+  configureDriveBackup,
+  disconnectDriveBackup,
+  migrateBackupDestinations,
+  exportBackup,
   configureBackupProtection,
   withReadableBackup,
   backupWarning,
@@ -135,6 +139,18 @@ async function requestCloseWithBackup() {
       if (choice.response === 0) {
         try {
           await backUpSavedRecords();
+          const driveError = store.settings().backup_drive_error;
+          if (driveError) {
+            await dialog.showMessageBox(mainWindow, {
+              type: "warning",
+              title: "Local backup saved — Drive copy needs attention",
+              message:
+                "Your local backup is safe. The Google Drive folder copy failed, so the app will stay open.",
+              detail: `${driveError}\nReconnect the Drive folder and retry, or choose Close without backup to exit with only the saved local copy.`,
+              buttons: ["OK"],
+            });
+            return;
+          }
         } catch (error) {
           backupError =
             error instanceof Error ? error.message : "Backup failed.";
@@ -483,13 +499,38 @@ async function systemAction(action: string, payload: unknown) {
         error =
           "Backup folder is unavailable. Reconnect its drive or choose another backup folder.";
       }
+      const drive = {
+        directory: settings.backup_drive_directory || "",
+        last: settings.backup_drive_last || "",
+        file: settings.backup_drive_file || "",
+        error: settings.backup_drive_error || "",
+      };
+      if (drive.directory) {
+        try {
+          if (!statSync(drive.directory).isDirectory()) throw new Error();
+          if (!drive.file || !statSync(join(drive.directory, drive.file)).size)
+            drive.error =
+              "The latest Drive folder copy is missing or empty. Select Back up now.";
+          else if (drive.file !== settings.last_backup_file && !drive.error)
+            drive.error =
+              "The latest local backup has not been copied to the Drive folder yet. It will retry while the app is open.";
+        } catch {
+          drive.error =
+            "Google Drive backup folder or its latest copy is unavailable. Reconnect it and select Back up now.";
+        }
+      }
       return {
         directory: settings.backup_directory,
         encrypted: !!store.one(
           "SELECT 1 FROM settings WHERE key='backup_encryption_key'",
         ),
         retention: settings.backup_retention || 0,
-        retentionWarning: settings.backup_retention_warning || "",
+        retentionWarning: [
+          settings.backup_retention_warning,
+          settings.backup_drive_retention_warning,
+        ]
+          .filter(Boolean)
+          .join(" "),
         provider:
           settings.backup_provider === "google-drive"
             ? "google-drive"
@@ -497,6 +538,7 @@ async function systemAction(action: string, payload: unknown) {
         last: settings.last_backup,
         error: backupWarning(settings, versions, error),
         versions,
+        drive,
         integrity: store.db.pragma("quick_check", { simple: true }),
         database: databasePath,
       };
@@ -512,17 +554,40 @@ async function systemAction(action: string, payload: unknown) {
       });
       if (selected.canceled || !selected.filePaths[0]) return null;
       const directory = selected.filePaths[0];
-      await configureBackup(
-        store,
-        databasePath,
-        directory,
-        googleDrive ? "google-drive" : "local",
-      );
+      if (googleDrive) {
+        if (!store.settings().backup_directory)
+          await configureBackup(store, databasePath, join(root, "backups"));
+        await configureDriveBackup(store, databasePath, directory);
+      } else await configureBackup(store, databasePath, directory);
       backupError = "";
       return directory;
     }
     case "backup.create": {
       return backUpSavedRecords();
+    }
+    case "backup.disconnectGoogleDrive":
+      return disconnectDriveBackup(store);
+    case "backup.export": {
+      const encrypted = !!store.one(
+        "SELECT 1 FROM settings WHERE key='backup_encryption_key'",
+      );
+      const extension = encrypted ? "posbak" : "db";
+      const selected = await dialog.showSaveDialog(mainWindow, {
+        title: "Export a verified database backup",
+        defaultPath: join(
+          root,
+          "exports",
+          `saleem-export-${stamp()}.${extension}`,
+        ),
+        filters: [
+          {
+            name: encrypted ? "Encrypted POS backup" : "POS database backup",
+            extensions: [extension],
+          },
+        ],
+      });
+      if (selected.canceled || !selected.filePath) return null;
+      return exportBackup(store, databasePath, selected.filePath);
     }
     case "backup.protection.save":
       return configureBackupProtection(store, payload);
@@ -571,6 +636,7 @@ async function systemAction(action: string, payload: unknown) {
           });
           if (confirmation.response !== 1) return null;
           await restoreBackup(store, databasePath, filename);
+          migrateBackupDestinations(store, join(root, "backups"));
           return true;
         },
       );
@@ -813,6 +879,8 @@ const systemActions = new Set([
   "backup.status",
   "backup.choose",
   "backup.chooseGoogleDrive",
+  "backup.disconnectGoogleDrive",
+  "backup.export",
   "backup.create",
   "backup.protection.save",
   "backup.validate",
@@ -836,6 +904,7 @@ else {
     .whenReady()
     .then(async () => {
       store = new StoreService(openDatabase(databasePath));
+      migrateBackupDestinations(store, join(root, "backups"));
       powerMonitor.on("lock-screen", () => store.lockSession("windows_lock"));
       const rendererRoot = resolve(__dirname, "../dist");
       protocol.handle("store", (request) => {

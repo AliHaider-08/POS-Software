@@ -82,6 +82,8 @@ const allowed = new Set([
   "backup.status",
   "backup.choose",
   "backup.chooseGoogleDrive",
+  "backup.disconnectGoogleDrive",
+  "backup.export",
   "backup.create",
   "backup.protection.save",
   "backup.validate",

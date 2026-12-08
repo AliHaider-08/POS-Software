@@ -3,6 +3,9 @@ import Database from "better-sqlite3";
 import PDFDocument from "pdfkit";
 import {
   createWriteStream,
+  createReadStream,
+  copyFileSync,
+  constants,
   existsSync,
   mkdirSync,
   lstatSync,
@@ -13,7 +16,7 @@ import {
   unlinkSync,
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   DATABASE_VERSION,
   openDatabase,
@@ -335,6 +338,7 @@ export async function createBackup(
   s: StoreService,
   source: string,
   directory: string,
+  replicate = true,
 ) {
   requireBackupDirectory(directory);
   if (
@@ -354,10 +358,30 @@ export async function createBackup(
     directory,
     `saleem-backup-${stamp()}-${randomUUID()}.${protection ? "posbak" : "db"}`,
   );
+  await writeBackupSnapshot(s, source, destination, protection);
+  s.run(
+    "UPDATE settings SET value=? WHERE key=?",
+    JSON.stringify(new Date().toISOString()),
+    "last_backup",
+  );
+  setBackupSetting(s, "last_backup_file", basename(destination));
+  s.audit("backup_created", { file: basename(destination) });
+  trackBackup(s, destination);
+  if (replicate) await syncDriveBackup(s, destination, dirname(source));
+  return destination;
+}
+
+async function writeBackupSnapshot(
+  s: StoreService,
+  source: string,
+  destination: string,
+  protection: BackupProtection | null,
+) {
   // Plaintext staging stays outside any cloud sync destination.
+  const output = destination + `.${randomUUID()}.partial`;
   const pending = protection
     ? join(dirname(source), `backup-plaintext-${randomUUID()}.partial`)
-    : destination + ".partial";
+    : output;
   try {
     await s.db.backup(pending);
     // Keep each snapshot self-contained when it is later opened read-only.
@@ -369,38 +393,216 @@ export async function createBackup(
     }
     validateBackup(pending);
     if (protection) {
-      await encryptSnapshot(pending, destination + ".partial", protection);
-      renameSync(destination + ".partial", destination);
+      await encryptSnapshot(pending, output, protection);
+      renameSync(output, destination);
     } else renameSync(pending, destination);
   } finally {
     for (const temporary of [
       pending,
       pending + "-wal",
       pending + "-shm",
-      destination + ".partial",
+      output,
     ]) {
       try {
         if (existsSync(temporary)) unlinkSync(temporary);
       } catch {}
     }
   }
+}
+
+function setBackupSetting(s: StoreService, key: string, value: unknown) {
   s.run(
-    "UPDATE settings SET value=? WHERE key=?",
-    JSON.stringify(new Date().toISOString()),
-    "last_backup",
+    "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+    key,
+    JSON.stringify(value),
   );
+}
+
+function trackBackup(
+  s: StoreService,
+  destination: string,
+  warningKey?: string,
+) {
   s.run(
-    "INSERT INTO settings(key,value) VALUES('last_backup_file',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-    JSON.stringify(basename(destination)),
-  );
-  s.audit("backup_created", { file: basename(destination) });
-  s.run(
-    "INSERT INTO managed_backups(directory,filename,created_at) VALUES(?,?,?)",
-    realpathSync(directory),
+    "INSERT OR IGNORE INTO managed_backups(directory,filename,created_at) VALUES(?,?,?)",
+    realpathSync(dirname(destination)),
     basename(destination),
     new Date().toISOString(),
   );
-  pruneBackups(s, directory);
+  pruneBackups(s, dirname(destination), warningKey);
+}
+
+async function checksum(file: string) {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(file)) hash.update(chunk);
+  return hash.digest("hex");
+}
+
+function separateDirectory(directory: string, other: string) {
+  const actual = (path: string) =>
+    (existsSync(path) ? realpathSync(path) : resolve(path)).toLowerCase();
+  if (actual(directory) === actual(other))
+    throw new Error(
+      "Choose separate folders for the database, local backups and Google Drive copies.",
+    );
+}
+
+async function copyVerifiedBackup(
+  s: StoreService,
+  file: string,
+  directory: string,
+) {
+  requireBackupDirectory(directory);
+  separateDirectory(directory, dirname(file));
+  const destination = join(directory, basename(file));
+  const pending = destination + `.${randomUUID()}.partial`;
+  const original = await checksum(file);
+  try {
+    if (existsSync(destination)) {
+      if (
+        lstatSync(destination).isSymbolicLink() ||
+        (await checksum(destination)) !== original
+      )
+        throw new Error(
+          "The existing Drive copy does not match. Create a new backup.",
+        );
+    } else {
+      copyFileSync(file, pending, constants.COPYFILE_EXCL);
+      if ((await checksum(pending)) !== original)
+        throw new Error("Google Drive folder copy verification failed.");
+      renameSync(pending, destination);
+    }
+    trackBackup(s, destination, "backup_drive_retention_warning");
+    return destination;
+  } finally {
+    if (existsSync(pending)) unlinkSync(pending);
+  }
+}
+
+// A Drive failure must never discard an already verified local backup.
+export async function syncDriveBackup(
+  s: StoreService,
+  file: string,
+  databaseDirectory?: string,
+) {
+  const settings = s.settings();
+  if (!settings.backup_drive_directory) return;
+  try {
+    if (databaseDirectory)
+      separateDirectory(settings.backup_drive_directory, databaseDirectory);
+    await copyVerifiedBackup(s, file, settings.backup_drive_directory);
+    setBackupSetting(s, "backup_drive_last", settings.last_backup);
+    setBackupSetting(s, "backup_drive_file", basename(file));
+    setBackupSetting(s, "backup_drive_error", "");
+    s.audit("backup_drive_copied", { file: basename(file) });
+  } catch (error) {
+    setBackupSetting(
+      s,
+      "backup_drive_error",
+      error instanceof Error
+        ? error.message
+        : "Google Drive folder copy failed.",
+    );
+  }
+}
+
+export async function configureDriveBackup(
+  s: StoreService,
+  source: string,
+  directory: string,
+) {
+  const local = s.settings().backup_directory;
+  if (!local) throw new Error("Choose a local backup folder first.");
+  mkdirSync(directory, { recursive: true });
+  separateDirectory(directory, dirname(source));
+  separateDirectory(directory, local);
+  const file = await createBackup(s, source, local, false);
+  await copyVerifiedBackup(s, file, directory);
+  s.db.transaction(() => {
+    setBackupSetting(s, "backup_drive_directory", directory);
+    setBackupSetting(s, "backup_drive_last", s.settings().last_backup);
+    setBackupSetting(s, "backup_drive_file", basename(file));
+    setBackupSetting(s, "backup_drive_error", "");
+    s.audit("backup_drive_location_changed", {});
+  })();
+  return directory;
+}
+
+export function disconnectDriveBackup(s: StoreService) {
+  for (const key of [
+    "backup_drive_directory",
+    "backup_drive_last",
+    "backup_drive_file",
+    "backup_drive_error",
+    "backup_drive_retention_warning",
+  ])
+    setBackupSetting(s, key, "");
+  s.audit("backup_drive_disconnected", {});
+  // Previously created files are deliberately preserved.
+  return true;
+}
+
+export function migrateBackupDestinations(
+  s: StoreService,
+  localDirectory: string,
+) {
+  const settings = s.settings();
+  if (settings.backup_provider !== "google-drive" || !settings.backup_directory)
+    return;
+  if (
+    resolve(localDirectory).toLowerCase() ===
+    resolve(settings.backup_directory).toLowerCase()
+  )
+    localDirectory = join(localDirectory, "local");
+  mkdirSync(localDirectory, { recursive: true });
+  s.db.transaction(() => {
+    setBackupSetting(s, "backup_drive_directory", settings.backup_directory);
+    setBackupSetting(s, "backup_drive_last", settings.last_backup);
+    setBackupSetting(s, "backup_drive_file", settings.last_backup_file || "");
+    setBackupSetting(s, "backup_directory", localDirectory);
+    setBackupSetting(s, "backup_provider", "local");
+    setBackupSetting(s, "last_backup", "");
+    setBackupSetting(s, "last_backup_file", "");
+    s.audit("backup_destinations_upgraded", {});
+  })();
+}
+
+export async function exportBackup(
+  s: StoreService,
+  source: string,
+  destination: string,
+) {
+  requireBackupDirectory(dirname(destination));
+  separateDirectory(dirname(destination), dirname(source));
+  if (existsSync(destination) && lstatSync(destination).isSymbolicLink())
+    throw new Error("Choose a regular file for the exported backup.");
+  if (existsSync(destination + "-wal") || existsSync(destination + "-shm"))
+    throw new Error(
+      "This database file may be in use. Choose a new export filename.",
+    );
+  if (
+    s.one(
+      "SELECT 1 FROM managed_backups WHERE directory=? AND filename=?",
+      realpathSync(dirname(destination)),
+      basename(destination),
+    )
+  )
+    throw new Error(
+      "Preserve the existing backup version. Choose a new export filename.",
+    );
+  const configured = s.one(
+    "SELECT value FROM settings WHERE key='backup_encryption_key'",
+  );
+  const protection = configured
+    ? parseBackupProtection(JSON.parse(configured.value))
+    : null;
+  if (!destination.toLowerCase().endsWith(protection ? ".posbak" : ".db"))
+    throw new Error(
+      `Use the ${protection ? ".posbak" : ".db"} extension for this backup.`,
+    );
+  // Export does not change the scheduled backup locations or timestamps.
+  await writeBackupSnapshot(s, source, destination, protection);
+  s.audit("backup_exported", { file: basename(destination) });
   return destination;
 }
 export function configureBackupProtection(s: StoreService, payload: unknown) {
@@ -445,7 +647,11 @@ export function configureBackupProtection(s: StoreService, payload: unknown) {
   })();
   return true;
 }
-export function pruneBackups(s: StoreService, directory: string) {
+export function pruneBackups(
+  s: StoreService,
+  directory: string,
+  warningKey = "backup_retention_warning",
+) {
   const keep = s.settings().backup_retention;
   if (![30, 90, 365].includes(keep)) return;
   const actual = realpathSync(directory);
@@ -493,10 +699,7 @@ export function pruneBackups(s: StoreService, directory: string) {
           "Some older backups could not be removed. Check folder permissions.";
     }
   }
-  s.run(
-    "INSERT INTO settings(key,value) VALUES('backup_retention_warning',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-    JSON.stringify(warning),
-  );
+  setBackupSetting(s, warningKey, warning);
   if (removed) s.audit("backup_retention_applied", { removed, keep });
 }
 export async function withReadableBackup<T>(
@@ -530,6 +733,8 @@ export async function configureBackup(
   provider: "local" | "google-drive" = "local",
 ) {
   mkdirSync(directory, { recursive: true });
+  if (provider === "local" && s.settings().backup_drive_directory)
+    separateDirectory(directory, s.settings().backup_drive_directory);
   const destination = await createBackup(s, source, directory);
   s.run(
     "UPDATE settings SET value=? WHERE key=?",
@@ -561,6 +766,21 @@ export async function runAutomaticBackup(
     now.getTime() - last.getTime() >= 60 * 60 * 1000
   )
     return createBackup(s, source, settings.backup_directory);
+  if (
+    settings.backup_drive_directory &&
+    (settings.backup_drive_error ||
+      settings.backup_drive_file !== settings.last_backup_file ||
+      !existsSync(
+        join(settings.backup_drive_directory, settings.backup_drive_file || ""),
+      ))
+  ) {
+    const file = join(
+      settings.backup_directory,
+      settings.last_backup_file || "",
+    );
+    if (settings.last_backup_file && existsSync(file))
+      await syncDriveBackup(s, file, dirname(source));
+  }
   return null;
 }
 export async function restoreBackup(

@@ -19,6 +19,10 @@ import {
   Snowflake,
   ShoppingBasket,
   Trash2,
+  Coins,
+  FileText,
+  CreditCard,
+  Wallet,
 } from "lucide-react";
 import {
   api,
@@ -911,7 +915,7 @@ export function Parties({ kind }: { kind: "customer" | "supplier" }) {
   const [payment, setPayment] = useState<Row | null>(null);
   const [ledger, setLedger] = useState<Row | null>(null);
   const Icon = kind === "customer" ? Users : ContactRound;
-  return (
+  const content = (
     <>
       <PageHeading
         title={plural}
@@ -936,6 +940,11 @@ export function Parties({ kind }: { kind: "customer" | "supplier" }) {
           </span>
         </div>
         <div>
+          {kind === "supplier" ? (
+            <Coins size={22} aria-hidden="true" />
+          ) : (
+            <Wallet size={22} aria-hidden="true" />
+          )}
           <span>
             <small>
               {kind === "customer"
@@ -946,7 +955,10 @@ export function Parties({ kind }: { kind: "customer" | "supplier" }) {
           </span>
         </div>
       </div>
-      <Section title={`${plural} directory`}>
+      <Section
+        title={`${plural} directory`}
+        icon={<Users aria-hidden="true" />}
+      >
         <div className="toolbar">
           <SearchBox
             value={search}
@@ -955,63 +967,100 @@ export function Parties({ kind }: { kind: "customer" | "supplier" }) {
           />
         </div>
         <State loading={loading} error={error}>
-          <Table
-            rows={(rows || []).filter((r) =>
-              `${r.name} ${r.phone}`
-                .toLowerCase()
-                .includes(search.toLowerCase()),
-            )}
-            empty={`Add your first ${kind}`}
-            columns={[
-              { key: "name", label: "Name", render: (r) => <b>{r.name}</b> },
-              { key: "phone", label: "Phone" },
-              { key: "address", label: "Address" },
-              {
-                key: "balance",
-                label: "Outstanding",
-                render: (r) => (
-                  <b className={r.balance ? "maroon-text" : ""}>
-                    {money(r.balance)}
-                  </b>
-                ),
-              },
-              {
-                key: "actions",
-                label: "Actions",
-                render: (r) => (
-                  <div className="row-actions">
-                    <button
-                      className="text-btn"
-                      onClick={async () => {
-                        setLedger(
-                          await api("party.ledger", { kind, id: r.id }),
-                        );
-                      }}
+          {kind === "customer" && rows?.length === 0 ? (
+            <div className="customers-empty">
+              <span className="customers-empty-icon">
+                <Users aria-hidden="true" />
+              </span>
+              <h3>Add your first customer</h3>
+              <p>Your saved records will appear here.</p>
+              <button
+                className="btn primary"
+                aria-label="Add your first customer"
+                onClick={() => setEdit({})}
+              >
+                <Plus size={17} aria-hidden="true" />
+                Add customer
+              </button>
+            </div>
+          ) : (
+            <Table
+              rows={(rows || []).filter((r) =>
+                `${r.name} ${r.phone}`
+                  .toLowerCase()
+                  .includes(search.toLowerCase()),
+              )}
+              empty={
+                kind === "customer" && rows?.length
+                  ? "No customers match your search"
+                  : `Add your first ${kind}`
+              }
+              columns={[
+                { key: "name", label: "Name", render: (r) => <b>{r.name}</b> },
+                { key: "phone", label: "Phone" },
+                { key: "address", label: "Address" },
+                {
+                  key: "balance",
+                  label: "Outstanding",
+                  render: (r) => (
+                    <b
+                      className={`${r.balance ? "maroon-text" : ""} ${kind}-outstanding`}
                     >
-                      Statement
-                    </button>
-                    {r.balance > 0 && (
+                      {money(r.balance)}
+                    </b>
+                  ),
+                },
+                {
+                  key: "actions",
+                  label: "Actions",
+                  render: (r) => (
+                    <div className="row-actions">
                       <button
-                        className="btn small-btn"
-                        onClick={() =>
-                          setPayment({ ...r, request_id: crypto.randomUUID() })
+                        className={
+                          kind === "supplier"
+                            ? "btn small-btn supplier-statement"
+                            : "text-btn customer-statement"
                         }
+                        onClick={async () => {
+                          setLedger(
+                            await api("party.ledger", { kind, id: r.id }),
+                          );
+                        }}
                       >
-                        Record payment
+                        <FileText size={15} aria-hidden="true" />
+                        Statement
                       </button>
-                    )}
-                    <button
-                      className="icon-btn"
-                      title={`Edit ${r.name}`}
-                      onClick={() => setEdit(r)}
-                    >
-                      <Pencil size={16} />
-                    </button>
-                  </div>
-                ),
-              },
-            ]}
-          />
+                      {r.balance > 0 && (
+                        <button
+                          className={
+                            kind === "supplier"
+                              ? "btn small-btn supplier-payment"
+                              : "btn small-btn customer-payment"
+                          }
+                          onClick={() =>
+                            setPayment({
+                              ...r,
+                              request_id: crypto.randomUUID(),
+                            })
+                          }
+                        >
+                          <CreditCard size={16} aria-hidden="true" />
+                          Record payment
+                        </button>
+                      )}
+                      <button
+                        className="icon-btn"
+                        title={`Edit ${r.name}`}
+                        onClick={() => setEdit(r)}
+                      >
+                        <Pencil size={16} />
+                      </button>
+                    </div>
+                  ),
+                },
+              ]}
+            />
+          )}
         </State>
       </Section>
       {edit && (
@@ -1246,5 +1295,10 @@ export function Parties({ kind }: { kind: "customer" | "supplier" }) {
         </Modal>
       )}
     </>
+  );
+  return kind === "supplier" ? (
+    <div className="suppliers-page">{content}</div>
+  ) : (
+    <div className="customers-page">{content}</div>
   );
 }

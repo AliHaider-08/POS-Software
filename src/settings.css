@@ -1,0 +1,356 @@
+.settings-page {
+  color: #3c2b36;
+  font-size: 12px;
+}
+.settings-page > .page-heading {
+  margin: 4px 0 26px;
+}
+.settings-page > .page-heading h1 {
+  color: #30222b;
+  font-size: clamp(22px, 2vw, 28px);
+  line-height: 1.2;
+  font-weight: 750;
+  letter-spacing: -0.6px;
+}
+.settings-page > .page-heading p {
+  margin-top: 8px;
+  color: #897181;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.settings-page > .settings-tabs {
+  gap: 5px;
+  margin-bottom: 23px;
+  border-bottom: 1px solid #e3cddc;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.settings-page > .settings-tabs button {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 7px;
+  padding: 12px 11px 13px;
+  margin-bottom: 0;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 10px 10px 0 0;
+  color: #937184;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.settings-page > .settings-tabs button.active {
+  border-color: #8d0b36;
+  background: linear-gradient(120deg, #fae8f2, #fff8fc);
+  color: #8b113c;
+  font-weight: 700;
+}
+.settings-page > .settings-tabs button:hover {
+  color: #8d0b36;
+  background: #fdf2f8;
+}
+.settings-page > .settings-tabs button svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 1.8;
+}
+.settings-page .settings-columns {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: stretch;
+}
+.settings-page .card {
+  min-width: 0;
+  border: 1px solid #e5d4e0;
+  border-radius: 13px;
+  background: #fff;
+  box-shadow: 0 4px 13px #73233f05;
+  overflow: hidden;
+}
+.settings-page .card-heading {
+  align-items: center;
+  gap: 15px;
+  padding: 19px 21px 17px;
+  border-bottom: 1px solid #f5eaf1;
+}
+.settings-page .card-heading > div {
+  position: relative;
+  min-width: 0;
+}
+.settings-page .card-heading > div:has(h3 > svg) {
+  padding-left: 53px;
+}
+.settings-page .card-heading h3 {
+  color: #3c2131;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.settings-page .card-heading h3 > svg {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  transform: translateY(-50%);
+  width: 39px;
+  height: 41px;
+  padding: 8px;
+  border-radius: 11px;
+  background: #fae9f2;
+  color: #910e3b;
+  stroke-width: 1.8;
+}
+.settings-page .card-heading p {
+  margin-top: 5px;
+  color: #a08494;
+  font-size: 11px;
+  line-height: 1.6;
+}
+.settings-page .settings-block {
+  padding: 20px 21px;
+}
+.settings-page .settings-block > p {
+  margin-bottom: 13px;
+  color: #947a8a;
+  font-size: 11px;
+  line-height: 1.7;
+}
+.settings-page .field {
+  margin-bottom: 18px;
+}
+.settings-page .field > span {
+  margin-bottom: 7px;
+  color: #896476;
+  font-size: 11px;
+  font-weight: 550;
+}
+.settings-page .field > span > b {
+  color: #a03962;
+}
+.settings-page .field input:not([type="checkbox"]),
+.settings-page .field textarea,
+.settings-page .field select {
+  min-height: 39px;
+  padding: 10px 12px;
+  border: 1px solid #decfdb;
+  border-radius: 8px;
+  background: #fff;
+  color: #583444;
+  font-size: 12px;
+  box-shadow: 0 1px 3px #4b203005;
+}
+.settings-page .field textarea {
+  min-height: 82px;
+  line-height: 1.7;
+  resize: vertical;
+}
+.settings-page .field input:focus-visible,
+.settings-page .field textarea:focus-visible,
+.settings-page .field select:focus-visible {
+  border-color: #a3315d;
+  outline: 3px solid #a3315d12;
+  outline-offset: 0;
+}
+.settings-page .field input[type="checkbox"] {
+  accent-color: #8d0a35;
+}
+.settings-page .field small {
+  margin-top: 7px;
+  color: #ab8b9d;
+  font-size: 10px;
+  line-height: 1.6;
+}
+.settings-page .field.checkbox {
+  gap: 12px;
+  min-height: 40px;
+  padding: 10px 12px;
+  border: 1px solid #f0e0ea;
+  border-radius: 9px;
+  background: #fff9fc;
+}
+.settings-page .field.checkbox > span {
+  margin: 0;
+  color: #876072;
+  font-size: 12px;
+}
+.settings-page .btn {
+  min-height: 35px;
+  padding: 8px 12px;
+  border: 1px solid #dbc9d5;
+  border-radius: 8px;
+  background: #fff;
+  color: #71495f;
+  font-size: 12px;
+  font-weight: 600;
+}
+.settings-page .btn:hover {
+  border-color: #c796af;
+  background: #fcf0f7;
+}
+.settings-page .btn.primary {
+  border-color: #8e0a36;
+  background: linear-gradient(110deg, #a00d40, #80052e);
+  color: #fff;
+}
+.settings-page .btn.primary:hover {
+  background: #ad1548;
+}
+.settings-page .card-heading > .btn {
+  flex-shrink: 0;
+  font-size: 11px;
+}
+.settings-page .logo-row {
+  gap: 15px;
+  padding: 13px;
+  margin: 0 0 22px;
+  border: 1px solid #f0dce8;
+  border-radius: 12px;
+  background: #fff9fc;
+}
+.settings-page .logo-row img,
+.settings-page .logo-placeholder {
+  flex-shrink: 0;
+  width: 60px;
+  height: 60px;
+  border-color: #e9ccdd;
+  border-radius: 10px;
+  background: #fff;
+}
+.settings-page .logo-row > div {
+  min-width: 0;
+}
+.settings-page .logo-row p {
+  margin: 7px 0 0;
+  color: #a08092;
+  font-size: 10px;
+  line-height: 1.5;
+}
+.settings-page .form-grid {
+  gap: 15px;
+}
+.settings-page .form-footer {
+  gap: 10px;
+  margin-top: 20px;
+  padding: 16px 20px;
+  border: 1px solid #f1e1eb;
+  border-radius: 11px;
+  background: #fffafd;
+}
+.settings-page .form-footer .btn.primary {
+  min-height: 39px;
+  padding: 10px 20px;
+  font-size: 12px;
+}
+.settings-page .card .form-footer {
+  margin-top: 0;
+  border-width: 1px 0 0;
+  border-radius: 0;
+}
+.settings-page .health-row {
+  gap: 10px;
+  color: #548743;
+}
+.settings-page .health-row b {
+  font-size: 11px;
+}
+.settings-page .card > .info-banner {
+  margin: 16px 20px;
+  border-color: #efdbe7;
+  border-radius: 9px;
+  background: #fff5fa;
+  color: #99798b;
+  font-size: 11px;
+  line-height: 1.7;
+}
+.settings-page .card > .toolbar {
+  padding: 15px 20px 18px;
+}
+.settings-page .search {
+  min-width: 0;
+  min-height: 39px;
+  border-color: #decfdc;
+  border-radius: 8px;
+  color: #a98a9c;
+}
+.settings-page .search input {
+  padding: 9px 0;
+  font-size: 12px;
+}
+.settings-page .card > .table-scroll th {
+  padding: 13px 15px;
+  border-color: #efdae7;
+  background: #f8eaf3;
+  color: #815469;
+  font-size: 11px;
+  font-weight: 650;
+}
+.settings-page .card > .table-scroll td {
+  padding: 14px 15px;
+  border-color: #f0e2eb;
+  color: #765062;
+  font-size: 12px;
+}
+.settings-page .card > .table-scroll tbody tr:hover {
+  background: #fffafd;
+}
+.settings-page .badge {
+  padding: 5px 9px;
+  border-radius: 12px;
+  font-size: 10px;
+}
+.settings-page .device-setup > .info-banner {
+  border-color: #eedce7;
+  border-radius: 10px;
+  background: #fff5fa;
+  color: #967387;
+  font-size: 11px;
+  line-height: 1.7;
+}
+.settings-page .device-status {
+  border-radius: 10px;
+  font-size: 12px;
+}
+.settings-page .device-status p {
+  font-size: 11px;
+  line-height: 1.6;
+}
+.settings-page .privacy-instruction,
+.settings-page .privacy-recovery-note,
+.settings-page .privacy-settings-note p {
+  font-size: 11px;
+  line-height: 1.7;
+}
+.settings-page .privacy-settings-note b {
+  font-size: 12px;
+}
+.settings-page .narrow {
+  width: 100%;
+  max-width: 520px;
+}
+@media (max-width: 1100px) {
+  .settings-page .settings-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 700px) {
+  .settings-page > .settings-tabs button {
+    padding-inline: 10px;
+  }
+  .settings-page .card-heading {
+    flex-wrap: wrap;
+    padding-inline: 16px;
+  }
+  .settings-page .card-heading h3 {
+    font-size: 15px;
+  }
+  .settings-page .settings-block {
+    padding-inline: 16px;
+  }
+  .settings-page .logo-row {
+    gap: 12px;
+    padding: 11px;
+  }
+  .settings-page .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

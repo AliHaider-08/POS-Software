@@ -1,0 +1,488 @@
+.backups-page {
+  color: #3a2b35;
+  font-size: 12px;
+}
+.backups-page .backup-page-heading {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 4px 0 25px;
+}
+.backups-page .backup-heading-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 51px;
+  height: 51px;
+  border-radius: 14px;
+  background: #fae7f0;
+  color: #8f0e39;
+}
+.backups-page .backup-heading-icon svg {
+  width: 29px;
+  height: 29px;
+  stroke-width: 1.8;
+}
+.backups-page .backup-page-heading > .page-heading {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  gap: 20px;
+}
+.backups-page .page-heading h1 {
+  color: #30222c;
+  font-size: clamp(22px, 2vw, 28px);
+  line-height: 1.2;
+  font-weight: 750;
+  letter-spacing: -0.6px;
+}
+.backups-page .page-heading p {
+  margin-top: 8px;
+  color: #796573;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.backups-page .btn {
+  min-height: 36px;
+  padding: 9px 13px;
+  border: 1px solid #d6c8d2;
+  border-radius: 8px;
+  background: #fff;
+  color: #604150;
+  font-size: 12px;
+  font-weight: 600;
+}
+.backups-page .btn:hover {
+  border-color: #c58fa8;
+  background: #fdf1f6;
+}
+.backups-page .btn.primary {
+  border-color: #8e0b35;
+  background: linear-gradient(110deg, #990d3c, #7e072e);
+  color: #fff;
+}
+.backups-page .btn.primary:hover {
+  background: #aa1647;
+}
+.backups-page .page-heading .btn.primary {
+  min-height: 44px;
+  padding: 11px 22px;
+  border-radius: 10px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.backups-page .page-heading .btn.primary svg {
+  width: 20px;
+  height: 20px;
+}
+.backups-page > .backup-banner {
+  gap: 20px;
+  padding: 18px 21px;
+  margin-bottom: 25px;
+  border: 1px solid #b4d7b0;
+  border-radius: 12px;
+  background: linear-gradient(115deg, #f2fbef, #f6fcf5);
+  color: #397c35;
+}
+.backups-page > .backup-banner > .backup-shield {
+  flex: 0 0 49px;
+  width: 49px;
+  height: 49px;
+  border-radius: 0;
+  border-right: 1px solid #b4d2aa;
+  padding-right: 16px;
+  background: transparent;
+  color: #3b872f;
+}
+.backups-page > .backup-banner > div {
+  min-width: 0;
+  flex: 1;
+}
+.backups-page > .backup-banner h3 {
+  color: #3c7e32;
+  font-size: 17px;
+  font-weight: 700;
+}
+.backups-page > .backup-banner p {
+  margin-top: 5px;
+  color: #72826d;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.backups-page > .backup-banner > .badge {
+  padding: 6px 11px;
+  border-radius: 9px;
+  color: #408332;
+  background: #e1f3d9;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.backups-page > .backup-banner.warning {
+  border-color: #e9d2a4;
+  background: linear-gradient(115deg, #fff9ed, #fffcf4);
+}
+.backups-page > .backup-banner.warning .backup-shield {
+  border-color: #e5c58c;
+  color: #b08128;
+}
+.backups-page > .backup-banner.warning h3 {
+  color: #9a7029;
+}
+.backups-page > .backup-banner.warning p {
+  color: #9b835c;
+}
+.backups-page > .backup-banner.warning > .badge {
+  color: #9d7528;
+  background: #fff0cd;
+}
+.backups-page > .backup-columns {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 20px;
+  margin-bottom: 22px;
+}
+.backups-page > .card,
+.backups-page .backup-columns > .card {
+  min-width: 0;
+  border: 1px solid #e2d5df;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 4px 12px #65263f08;
+  overflow: hidden;
+}
+.backups-page > .card {
+  margin: 0 0 22px;
+}
+.backups-page .card-heading {
+  padding: 19px 20px 17px;
+}
+.backups-page .card-heading > div {
+  position: relative;
+  min-width: 0;
+  padding-left: 58px;
+}
+.backups-page .card-heading h3 {
+  color: #35212d;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.backups-page .card-heading h3 > svg {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  transform: translateY(-50%);
+  width: 43px;
+  height: 44px;
+  padding: 9px;
+  border-radius: 12px;
+  background: #faecf3;
+  color: #910d3c;
+  stroke-width: 1.8;
+}
+.backups-page .card-heading p {
+  margin-top: 5px;
+  color: #806978;
+  font-size: 11px;
+  line-height: 1.6;
+}
+.backups-page .backup-columns > .card > .card-heading {
+  position: relative;
+}
+.backups-page .backup-columns > .card > .card-heading::after {
+  content: "";
+  position: absolute;
+  inset: auto 20px 0;
+  height: 1px;
+  background: #eee4eb;
+}
+.backups-page .settings-block {
+  padding: 17px 20px 19px;
+}
+.backups-page .settings-block > label:not(.field) {
+  margin-bottom: 9px;
+  color: #5b3e4f;
+  font-size: 12px;
+  font-weight: 650;
+}
+.backups-page .path-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  margin-bottom: 13px;
+  border: 1px solid #e1d7df;
+  border-radius: 8px;
+  background: #f7f4f8;
+  color: #84707f;
+  font-size: 11px;
+}
+.backups-page .path-box svg {
+  flex-shrink: 0;
+  width: 17px;
+  height: 17px;
+  color: #897885;
+}
+.backups-page .path-box span {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.backups-page .settings-block dl {
+  margin: 16px 0 12px;
+}
+.backups-page .settings-block dl > div {
+  gap: 15px;
+  padding: 13px 0;
+  border-color: #eee2ea;
+  font-size: 11px;
+  line-height: 1.6;
+}
+.backups-page .settings-block dt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+  color: #826777;
+}
+.backups-page .settings-block dt svg {
+  flex-shrink: 0;
+  color: #9a8190;
+}
+.backups-page .settings-block dd {
+  min-width: 0;
+  color: #674355;
+  font-size: 11px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.backups-page .settings-block dl > .backup-last-success {
+  padding: 10px;
+  border: 0;
+  border-radius: 9px;
+  background: #edf9e8;
+}
+.backups-page .backup-last-success dt {
+  color: #66805b;
+}
+.backups-page .backup-last-success dt svg {
+  color: #418437;
+}
+.backups-page .backup-last-success dd {
+  color: #447139;
+}
+.backups-page .settings-block p {
+  color: #937887;
+  font-size: 11px;
+  line-height: 1.7;
+}
+.backups-page .health-row {
+  margin: 0 0 16px;
+  gap: 12px;
+  color: #3e8434;
+}
+.backups-page .health-row > svg {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+}
+.backups-page .health-row > span {
+  min-width: 0;
+}
+.backups-page .health-row b {
+  color: #573445;
+  font-size: 12px;
+  font-weight: 650;
+}
+.backups-page .health-row small {
+  margin-top: 4px;
+  color: #927887;
+  font-size: 11px;
+}
+.backups-page .health-row .badge {
+  padding: 5px 10px;
+  border-radius: 9px;
+  color: #458136;
+  background: #eaf6e4;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.backups-page .button-stack {
+  align-items: stretch;
+  gap: 16px;
+  margin-top: 17px;
+}
+.backups-page .button-stack .field {
+  margin: 0;
+}
+.backups-page .button-stack .field > span {
+  color: #6f4d60;
+  font-size: 11px;
+  font-weight: 600;
+}
+.backups-page .backup-passphrase-input {
+  position: relative;
+  max-width: 370px;
+}
+.backups-page .backup-passphrase-input > svg {
+  position: absolute;
+  top: 50%;
+  left: 11px;
+  transform: translateY(-50%);
+  color: #9d8292;
+  pointer-events: none;
+}
+.backups-page .backup-passphrase-input > input {
+  min-height: 38px;
+  padding: 9px 12px 9px 36px;
+  border-color: #ddcfda;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 12px;
+}
+.backups-page .backup-recovery-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding-top: 17px;
+  border-top: 1px solid #eee2e9;
+}
+.backups-page .backup-recovery-actions .btn {
+  min-width: 0;
+  font-size: 11px;
+}
+.backups-page .backup-recovery-actions .btn svg {
+  flex-shrink: 0;
+}
+.backups-page .backup-recovery-actions .danger-outline {
+  grid-column: 1 / -1;
+  justify-self: end;
+  border-color: #ad3d5c;
+  background: #fff9fb;
+  color: #9e2447;
+}
+.backups-page .backup-recovery-actions .danger-outline:hover {
+  background: #fce9f0;
+}
+.backups-page .backup-drive-settings {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding-top: 2px;
+}
+.backups-page .backup-heading-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+}
+.backups-page .backup-drive-settings .path-box {
+  width: 100%;
+  margin-bottom: 0;
+}
+.backups-page .backup-drive-settings > label {
+  margin-bottom: 0;
+}
+.backups-page > .card .field {
+  max-width: 520px;
+}
+.backups-page > .card .field > span {
+  color: #866477;
+  font-size: 11px;
+}
+.backups-page > .card .field input,
+.backups-page > .card .field select {
+  min-height: 38px;
+  padding: 9px 12px;
+  border-color: #e0d0dc;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.backups-page .form-footer {
+  border-color: #f1e4ec;
+  background: #fffafd;
+}
+.backups-page > .card th {
+  padding: 13px 15px;
+  border-color: #eedce6;
+  background: #f7eaf2;
+  color: #7d5368;
+  font-size: 11px;
+  font-weight: 650;
+}
+.backups-page > .card td {
+  padding: 14px 15px;
+  border-color: #f0e4ec;
+  color: #725263;
+  font-size: 12px;
+}
+.backups-page .file-cell {
+  min-width: 240px;
+  max-width: 650px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.backups-page .file-cell svg {
+  flex-shrink: 0;
+}
+.backups-page > .card .badge {
+  border-radius: 8px;
+  font-size: 10px;
+}
+.backups-page > .card .empty {
+  min-height: 170px;
+}
+.backups-page > .card .empty h3 {
+  font-size: 13px;
+}
+.backups-page > .card .empty p {
+  font-size: 11px;
+}
+@media (max-width: 1100px) {
+  .backups-page > .backup-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .backups-page .backup-page-heading > .page-heading {
+    flex-wrap: wrap;
+    gap: 15px;
+  }
+}
+@media (max-width: 700px) {
+  .backups-page .backup-page-heading {
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .backups-page .backup-heading-icon {
+    flex-basis: 43px;
+    height: 43px;
+  }
+  .backups-page > .backup-banner {
+    gap: 13px;
+    padding: 16px;
+    flex-wrap: wrap;
+  }
+  .backups-page > .backup-banner h3 {
+    font-size: 16px;
+  }
+  .backups-page > .backup-banner p {
+    font-size: 11px;
+  }
+  .backups-page .card-heading {
+    padding-inline: 16px;
+  }
+  .backups-page .card-heading h3 {
+    font-size: 16px;
+  }
+  .backups-page .settings-block {
+    padding-inline: 16px;
+  }
+  .backups-page .settings-block dl > div {
+    flex-wrap: wrap;
+  }
+  .backups-page .settings-block dd {
+    text-align: left;
+  }
+}
