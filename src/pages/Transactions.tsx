@@ -11,6 +11,10 @@ import {
   FileText,
   Package,
   ContactRound,
+  Check,
+  CheckCircle2,
+  Clock3,
+  AlertCircle,
 } from "lucide-react";
 import {
   api,
@@ -425,7 +429,7 @@ export function Purchases() {
   const suppliers = useData<Row[]>("suppliers");
   const [creating, setCreating] = useState(false);
   return (
-    <>
+    <div className="purchases-page">
       <PageHeading
         title="Purchases"
         subtitle="Buy from a supplier, save the purchase bill, then add its products to store inventory."
@@ -439,11 +443,6 @@ export function Purchases() {
           </button>
         }
       />
-      <p className="info-banner">
-        Supplier → Purchase bill → Add to inventory. Saving a bill records the
-        supplier payment and dues; its stock becomes available only after you
-        add it to inventory.
-      </p>
       <State
         loading={
           (!catalog.data && catalog.loading) ||
@@ -461,7 +460,7 @@ export function Purchases() {
           onClose={() => setCreating(false)}
         />
       )}
-    </>
+    </div>
   );
 }
 function PurchaseHistory() {
@@ -474,10 +473,11 @@ function PurchaseHistory() {
   const [selected, setSelected] = useState<number | null>(null);
   const detail = useData<Row>("purchase.detail", selected, selected !== null);
   return (
-    <>
+    <div className="purchase-history">
       <Section
         title="Supplier purchase invoices"
         subtitle="Review supplier bills and add saved purchases to inventory when the stock is ready."
+        icon={<FileText aria-hidden="true" />}
       >
         <div className="toolbar wrap">
           <SearchBox
@@ -512,7 +512,7 @@ function PurchaseHistory() {
                 render: (p) => (
                   <>
                     <button
-                      className="text-btn"
+                      className="text-btn purchase-invoice-link"
                       onClick={() => setSelected(p.id)}
                     >
                       {p.invoice}
@@ -537,6 +537,11 @@ function PurchaseHistory() {
                   <Badge
                     tone={p.inventory_status === "pending" ? "amber" : "green"}
                   >
+                    {p.inventory_status === "pending" ? (
+                      <Clock3 size={14} aria-hidden="true" />
+                    ) : (
+                      <CheckCircle2 size={14} aria-hidden="true" />
+                    )}
                     {p.inventory_status === "pending"
                       ? "Awaiting inventory"
                       : "Added to inventory"}
@@ -548,12 +553,22 @@ function PurchaseHistory() {
                 key: "paid",
                 label: "Payment at purchase",
                 render: (p) => (
-                  <>
-                    <span>Paid {money(p.paid)}</span>
-                    <small className="purchase-unit">
+                  <div className="purchase-payment">
+                    <span className="purchase-paid">
+                      <Check size={14} aria-hidden="true" />
+                      Paid {money(p.paid)}
+                    </span>
+                    <span
+                      className={`purchase-unpaid ${p.total > p.paid ? "outstanding" : "settled"}`}
+                    >
+                      {p.total > p.paid ? (
+                        <AlertCircle size={14} aria-hidden="true" />
+                      ) : (
+                        <Check size={14} aria-hidden="true" />
+                      )}
                       Unpaid {money(p.total - p.paid)}
-                    </small>
-                  </>
+                    </span>
+                  </div>
                 ),
               },
             ]}
@@ -713,7 +728,7 @@ function PurchaseHistory() {
           </div>
         </Modal>
       )}
-    </>
+    </div>
   );
 }
 export function Inventory() {

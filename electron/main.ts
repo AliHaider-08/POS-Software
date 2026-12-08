@@ -769,8 +769,8 @@ async function systemAction(action: string, payload: unknown) {
       });
       if (selected.canceled) return null;
       const file = selected.filePaths[0];
-      if (statSync(file).size > 500_000)
-        throw new Error("Choose a logo smaller than 500 KB.");
+      if (statSync(file).size > 3 * 1024 * 1024)
+        throw new Error("Choose a logo that is 3 MB or smaller.");
       const ext = extname(file).toLowerCase();
       if (![".png", ".jpg", ".jpeg"].includes(ext))
         throw new Error("Choose PNG or JPEG.");

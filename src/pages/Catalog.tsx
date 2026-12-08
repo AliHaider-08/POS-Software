@@ -9,6 +9,16 @@ import {
   Users,
   ContactRound,
   Layers3,
+  Store,
+  Croissant,
+  Drumstick,
+  SprayCan,
+  Milk,
+  CupSoda,
+  Cookie,
+  Snowflake,
+  ShoppingBasket,
+  Trash2,
 } from "lucide-react";
 import {
   api,
@@ -611,26 +621,60 @@ export function Products() {
     </>
   );
 }
+function CategoryIcon({ name }: { name: string }) {
+  const Icon = /bakery|bread/i.test(name)
+    ? Croissant
+    : /chicken|poultry/i.test(name)
+      ? Drumstick
+      : /cleaning/i.test(name)
+        ? SprayCan
+        : /dairy|milk/i.test(name)
+          ? Milk
+          : /drink|beverage/i.test(name)
+            ? CupSoda
+            : /snack|sweet/i.test(name)
+              ? Cookie
+              : /frozen/i.test(name)
+                ? Snowflake
+                : ShoppingBasket;
+  return (
+    <span className="category-icon">
+      <Icon aria-hidden="true" />
+    </span>
+  );
+}
+
 export function Categories() {
   const { data, error, loading } = useData("catalog");
   const [edit, setEdit] = useState<Row | null>(null);
   const [search, setSearch] = useState("");
   const [remove, setRemove] = useState<Row | null>(null);
   return (
-    <>
-      <PageHeading
-        title="Categories"
-        subtitle="Keep supermarket products easy to find and manage."
-        actions={
+    <div className="categories-page">
+      <div className="page-heading categories-heading">
+        <div className="categories-heading-copy">
+          <span className="categories-heading-icon">
+            <Store aria-hidden="true" />
+          </span>
+          <div>
+            <h1>Categories</h1>
+            <p>Keep supermarket products easy to find and manage.</p>
+          </div>
+        </div>
+        <div className="actions">
           <button className="btn primary" onClick={() => setEdit({})}>
             <Plus size={17} />
             Add category
           </button>
-        }
-      />
+        </div>
+      </div>
       <Section title="Product categories">
         <div className="toolbar">
-          <SearchBox value={search} onChange={setSearch} />
+          <SearchBox
+            value={search}
+            onChange={setSearch}
+            placeholder="Search categories…"
+          />
         </div>
         <State loading={loading} error={error}>
           <Table
@@ -641,7 +685,12 @@ export function Categories() {
               {
                 key: "name",
                 label: "Category",
-                render: (r) => <b>{r.name}</b>,
+                render: (r) => (
+                  <div className="category-name">
+                    <CategoryIcon name={r.name} />
+                    <b>{r.name}</b>
+                  </div>
+                ),
               },
               {
                 key: "count",
@@ -680,6 +729,7 @@ export function Categories() {
                       Edit
                     </button>
                     <button className="text-btn" onClick={() => setRemove(r)}>
+                      <Trash2 size={16} aria-hidden="true" />
                       Delete
                     </button>
                   </div>
@@ -849,7 +899,7 @@ export function Categories() {
           </Form>
         </Modal>
       )}
-    </>
+    </div>
   );
 }
 export function Parties({ kind }: { kind: "customer" | "supplier" }) {

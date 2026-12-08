@@ -32,7 +32,7 @@ const status = (loan: Row) =>
 export default function Udhar() {
   const [tab, setTab] = useState("customers");
   return (
-    <>
+    <div className="udhar-page">
       <div className="tabs khata-modes" aria-label="Udhar registers">
         <button
           className={tab === "customers" ? "active" : ""}
@@ -60,7 +60,7 @@ export default function Udhar() {
       ) : (
         <MoneyLoans />
       )}
-    </>
+    </div>
   );
 }
 

@@ -1,0 +1,246 @@
+.purchases-page {
+  color: #30232c;
+  font-size: 12px;
+}
+.purchases-page > .page-heading {
+  gap: 22px;
+  margin: 4px 0 27px;
+}
+.purchases-page > .page-heading h1 {
+  color: #23141f;
+  font-size: clamp(22px, 2vw, 28px);
+  font-weight: 750;
+  line-height: 1.2;
+  letter-spacing: -0.6px;
+}
+.purchases-page > .page-heading p {
+  margin-top: 8px;
+  color: #6c5968;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.purchases-page > .page-heading .btn.primary {
+  min-height: 43px;
+  padding: 11px 21px;
+  border: 1px solid #87072f;
+  border-radius: 11px;
+  background: linear-gradient(115deg, #940b39, #80052c);
+  color: #fff;
+  box-shadow: 0 3px 8px #85072e0a;
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.purchases-page > .page-heading .btn.primary:hover {
+  background: #a41446;
+}
+.purchases-page > .page-heading .btn.primary svg {
+  width: 19px;
+  height: 19px;
+}
+.purchases-page .purchase-history > .card {
+  border: 1px solid #e3d5e0;
+  border-radius: 14px;
+  background: #fff;
+  overflow: hidden;
+  box-shadow: 0 4px 16px #85072e03;
+}
+.purchases-page .purchase-history .card-heading {
+  padding: 22px 23px 18px;
+}
+.purchases-page .purchase-history .card-heading > div {
+  position: relative;
+  min-width: 0;
+  padding-left: 58px;
+}
+.purchases-page .purchase-history .card-heading h3 {
+  color: #251522;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.purchases-page .purchase-history .card-heading h3 > svg {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  transform: translateY(-50%);
+  width: 43px;
+  height: 46px;
+  padding: 9px;
+  border-radius: 12px;
+  background: #f8eaf1;
+  color: #85072e;
+  stroke-width: 1.8;
+}
+.purchases-page .purchase-history .card-heading p {
+  margin-top: 4px;
+  color: #776272;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.purchases-page .purchase-history .toolbar {
+  gap: 16px;
+  padding: 5px 23px 24px;
+}
+.purchases-page .purchase-history .search {
+  flex: 0 1 470px;
+  max-width: 470px;
+  min-width: 190px;
+  min-height: 41px;
+  border-color: #d9cdda;
+  border-radius: 9px;
+  color: #958394;
+}
+.purchases-page .purchase-history .search input {
+  padding: 10px 0;
+  font-size: 12px;
+}
+.purchases-page .purchase-history .search:focus-within {
+  border-color: #a62d58;
+  box-shadow: 0 0 0 3px #a62d5810;
+}
+.purchases-page .purchase-history .toolbar > select {
+  min-height: 41px;
+  width: 185px;
+  max-width: 100%;
+  padding: 9px 13px;
+  border-color: #d9cdda;
+  border-radius: 9px;
+  background-color: #fff;
+  color: #43303d;
+  font-size: 12px;
+}
+.purchases-page .purchase-history table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.purchases-page .purchase-history th {
+  padding: 15px 14px;
+  border-top: 1px solid #f5ebf2;
+  border-bottom: 1px solid #e4d6e0;
+  background: #f4edf3;
+  color: #5a3d53;
+  font-size: 12px;
+  font-weight: 650;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.purchases-page .purchase-history th:first-child {
+  border-top-left-radius: 10px;
+}
+.purchases-page .purchase-history th:last-child {
+  border-top-right-radius: 10px;
+}
+.purchases-page .purchase-history td {
+  padding: 18px 14px;
+  border-color: #eee3eb;
+  color: #3f2b3a;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.purchases-page .purchase-history tbody tr:last-child td {
+  border-bottom: 0;
+}
+.purchases-page .purchase-history tbody tr:hover {
+  background: #fffbfd;
+}
+.purchases-page .purchase-invoice-link {
+  justify-content: flex-start;
+  padding: 0;
+  color: #8b0733;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+}
+.purchases-page .purchase-invoice-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.purchases-page .purchase-history .badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.purchases-page .purchase-history .badge.green {
+  background: #eaf6e9;
+  color: #2e7132;
+}
+.purchases-page .purchase-history .badge.amber {
+  background: #fff3da;
+  color: #91601a;
+}
+.purchase-history .purchase-payment {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+}
+.purchase-history .purchase-payment > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.purchase-history .badge {
+  gap: 6px;
+}
+.purchases-page .purchase-payment > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.purchases-page .purchase-paid,
+.purchases-page .purchase-unpaid.settled {
+  background: #eaf7eb;
+  color: #2e7132;
+}
+.purchases-page .purchase-unpaid.outstanding {
+  background: #fff1d4;
+  color: #97551a;
+}
+.purchases-page .purchase-history .empty {
+  min-height: 190px;
+}
+.purchases-page .purchase-history .empty h3 {
+  max-width: 420px;
+  color: #8a7281;
+  font-size: 12px;
+  line-height: 1.7;
+}
+@media (max-width: 1150px) {
+  .purchases-page > .page-heading {
+    flex-wrap: wrap;
+    gap: 15px;
+  }
+  .purchases-page .purchase-history table {
+    min-width: 710px;
+  }
+}
+@media (max-width: 700px) {
+  .purchases-page .purchase-history .card-heading {
+    padding: 19px 16px 16px;
+  }
+  .purchases-page .purchase-history .card-heading h3 {
+    font-size: 16px;
+  }
+  .purchases-page .purchase-history .card-heading p {
+    font-size: 11px;
+  }
+  .purchases-page .purchase-history .toolbar {
+    padding-inline: 16px;
+    gap: 12px;
+  }
+  .purchases-page .purchase-history .search {
+    flex-basis: 100%;
+  }
+}

@@ -1,0 +1,423 @@
+.udhar-page {
+  color: #2b2028;
+  font-size: 12px;
+}
+.udhar-page > .khata-modes {
+  gap: 30px;
+  margin: -5px 0 25px;
+  border-bottom: 1px solid #ddd2db;
+}
+.udhar-page > .khata-modes button {
+  position: relative;
+  padding: 13px 3px 15px;
+  color: #70636d;
+  font-size: 12px;
+  border: 0;
+  white-space: nowrap;
+}
+.udhar-page > .khata-modes button.active {
+  color: #85072e;
+  font-weight: 700;
+}
+.udhar-page > .khata-modes button.active::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 4px;
+  border-radius: 4px;
+  background: #85072e;
+}
+.udhar-page .khata-page-heading {
+  display: flex;
+  align-items: center;
+  gap: 17px;
+  margin-bottom: 26px;
+}
+.udhar-page .khata-page-heading > .page-heading {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.udhar-page .khata-heading-icon,
+.udhar-page .khata-empty-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 54px;
+  width: 54px;
+  height: 54px;
+  border-radius: 15px;
+  background: linear-gradient(135deg, #fbeaf2, #f6e2ec);
+  color: #85072e;
+}
+.udhar-page .khata-heading-icon svg,
+.udhar-page .khata-empty-icon svg {
+  width: 31px;
+  height: 31px;
+  stroke-width: 1.8;
+}
+.udhar-page .page-heading h1 {
+  color: #21111b;
+  font-size: clamp(22px, 2vw, 28px);
+  font-weight: 750;
+  letter-spacing: -0.6px;
+}
+.udhar-page .page-heading p {
+  margin-top: 6px;
+  color: #6a5c65;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.udhar-page .btn.primary {
+  border-color: #85072e;
+  background: linear-gradient(110deg, #87072f, #9b0b3d);
+  color: #fff;
+}
+.udhar-page .btn.primary:hover {
+  background: #a41345;
+}
+.udhar-page .page-heading .btn,
+.udhar-page .khata-empty .btn {
+  min-height: 42px;
+  padding: 10px 18px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.udhar-page .khata-summary {
+  gap: 15px;
+  margin-bottom: 24px;
+}
+.udhar-page .khata-summary .khata-metric {
+  --metric-color: #85072e;
+  --metric-icon: #f8e5ee;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-width: 0;
+  padding: 18px 16px;
+  border: 1px solid #e6cbd8;
+  border-radius: 14px;
+  background: linear-gradient(125deg, #fffdfd, #fcf3f8);
+  box-shadow: none;
+}
+.udhar-page .khata-summary .khata-metric.peach {
+  --metric-color: #a3283c;
+  --metric-icon: #fcebed;
+  border-color: #ecd9d5;
+  background: linear-gradient(125deg, #fffdfc, #fff6f2);
+}
+.udhar-page .khata-summary .khata-metric.green {
+  --metric-color: #2c8b26;
+  --metric-icon: #e8f5e9;
+  border-color: #d1e1d7;
+  background: linear-gradient(125deg, #fcfefc, #f1f8f3);
+}
+.udhar-page .khata-summary .khata-metric.purple {
+  --metric-color: #8b247e;
+  --metric-icon: #f4e4f5;
+  border-color: #dfc9e8;
+  background: linear-gradient(125deg, #fefbff, #f8f1fc);
+}
+.udhar-page .khata-metric > .khata-metric-icon {
+  display: grid;
+  place-items: center;
+  justify-content: center;
+  gap: 0;
+  flex: 0 0 49px;
+  height: 49px;
+  border-radius: 14px;
+  color: var(--metric-color);
+  background: var(--metric-icon);
+}
+.udhar-page .khata-metric-icon svg {
+  width: 29px;
+  height: 29px;
+  stroke-width: 1.8;
+}
+.udhar-page .khata-metric > .khata-metric-copy {
+  display: block;
+  min-width: 0;
+}
+.udhar-page .khata-summary .khata-metric-copy > span {
+  color: #44323f;
+  font-size: 11px;
+  font-weight: 500;
+}
+.udhar-page .khata-summary .khata-metric h2 {
+  margin-top: 7px;
+  color: #35212e;
+  font-size: 22px;
+  line-height: 1.2;
+  font-weight: 750;
+  letter-spacing: -0.6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.udhar-page .khata-summary .khata-metric p {
+  margin-top: 5px;
+  color: #87727e;
+  font-size: 10px;
+  line-height: 1.5;
+}
+.udhar-page .khata-register-panel > .card {
+  border: 1px solid #e2d2dd;
+  border-radius: 14px;
+  background: #fff;
+  overflow: hidden;
+  box-shadow: 0 4px 16px #85072e04;
+}
+.udhar-page .khata-register-panel .card-heading {
+  padding: 17px 23px;
+  background: linear-gradient(110deg, #fbf0f6, #fcf6fa);
+  border-bottom: 1px solid #f6eaf0;
+}
+.udhar-page .khata-register-panel .card-heading > div {
+  position: relative;
+  padding-left: 43px;
+}
+.udhar-page .card-heading h3 {
+  color: #2a1522;
+  font-size: 16px;
+  font-weight: 700;
+}
+.udhar-page .khata-register-panel .card-heading h3 > svg {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  color: #85072e;
+  stroke-width: 1.8;
+}
+.udhar-page .card-heading p {
+  max-width: 700px;
+  margin-top: 5px;
+  color: #766671;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.udhar-page .khata-toolbar {
+  padding: 18px 22px 20px;
+  gap: 20px;
+  align-items: flex-end;
+}
+.udhar-page .search {
+  min-width: 190px;
+  max-width: 450px;
+  min-height: 41px;
+  border-color: #d9ced7;
+  border-radius: 9px;
+  background: #fff;
+  color: #6e626b;
+}
+.udhar-page .search input {
+  padding-block: 10px;
+  font-size: 12px;
+}
+.udhar-page .search:focus-within {
+  border-color: #a32a56;
+  box-shadow: 0 0 0 3px #a32a5610;
+}
+.udhar-page .khata-month {
+  gap: 4px;
+  min-width: 180px;
+  color: #62505e;
+  font-size: 11px;
+}
+.udhar-page .khata-month input {
+  min-height: 41px;
+  padding: 8px 11px;
+  border-color: #d9ced7;
+  border-radius: 9px;
+  background: #fff;
+  color: #382432;
+  font-size: 12px;
+}
+.udhar-page .khata-due-filter {
+  align-self: flex-end;
+  min-height: 41px;
+  padding: 0 0 0 20px;
+  border-left: 1px solid #e3d5df;
+  gap: 10px;
+  color: #55434f;
+  font-size: 12px;
+  cursor: pointer;
+}
+.udhar-page .khata-due-filter input {
+  appearance: none;
+  position: relative;
+  flex: 0 0 35px;
+  width: 35px;
+  height: 21px;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: 1px solid #c9c2c9;
+  border-radius: 20px;
+  background: #d0cbd0;
+  cursor: pointer;
+}
+.udhar-page .khata-due-filter input::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px #39212a25;
+  transition: transform 150ms;
+}
+.udhar-page .khata-due-filter input:checked {
+  border-color: #85072e;
+  background: #85072e;
+}
+.udhar-page .khata-due-filter input:checked::before {
+  transform: translateX(14px);
+}
+.udhar-page .khata-due-filter input:focus-visible {
+  outline: 3px solid #a32a5630;
+  outline-offset: 3px;
+}
+.udhar-page .khata-directory {
+  padding: 0 16px 16px;
+}
+.udhar-page .khata-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 235px;
+  padding: 22px;
+  border: 1px solid #e1d6df;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #fff, #fffcfe);
+  text-align: center;
+}
+.udhar-page .khata-empty-icon {
+  flex-basis: auto;
+  width: 58px;
+  height: 58px;
+  margin-bottom: 2px;
+  border: 1px solid #f1d6e3;
+}
+.udhar-page .khata-empty h3 {
+  color: #2c1624;
+  font-size: 17px;
+  font-weight: 700;
+}
+.udhar-page .khata-empty p {
+  color: #786773;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.udhar-page .khata-empty .btn {
+  margin-top: 5px;
+}
+.udhar-page .khata-page > .info-banner {
+  margin-top: 15px;
+  font-size: 11px;
+  line-height: 1.6;
+  border-color: #ebd9e3;
+  background: #fdf5f9;
+  color: #826776;
+}
+.udhar-page th {
+  background: #f9edf3;
+  color: #79092e;
+  font-size: 11px;
+}
+.udhar-page td {
+  font-size: 12px;
+  border-color: #f0e5ec;
+}
+.udhar-page .row-actions .btn,
+.udhar-page .row-actions .text-btn {
+  border-radius: 7px;
+  font-size: 11px;
+}
+.udhar-page .khata-profile {
+  border-color: #e5d1dd;
+  border-radius: 12px;
+}
+.udhar-page .khata-profile h2 {
+  font-size: 20px;
+}
+.udhar-page .khata-profile p {
+  font-size: 12px;
+}
+.udhar-page .khata-account-actions .btn {
+  font-size: 12px;
+  border-radius: 8px;
+}
+.udhar-page > .metric-strip {
+  border-color: #e5d1dd;
+  border-radius: 12px;
+  background: #fffafb;
+}
+@media (max-width: 1250px) {
+  .udhar-page .khata-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .udhar-page .khata-page-heading .page-heading {
+    flex-wrap: wrap;
+    gap: 14px;
+  }
+}
+@media (max-width: 700px) {
+  .udhar-page > .khata-modes {
+    gap: 18px;
+    overflow-x: auto;
+  }
+  .udhar-page > .khata-modes button {
+    font-size: 11px;
+  }
+  .udhar-page .khata-page-heading {
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .udhar-page .khata-heading-icon {
+    flex-basis: 44px;
+    width: 44px;
+    height: 44px;
+  }
+  .udhar-page .page-heading h1 {
+    font-size: 22px;
+  }
+  .udhar-page .khata-summary .khata-metric {
+    gap: 10px;
+    padding: 13px 11px;
+  }
+  .udhar-page .khata-metric > .khata-metric-icon {
+    flex-basis: 36px;
+    height: 36px;
+    border-radius: 10px;
+  }
+  .udhar-page .khata-metric-icon svg {
+    width: 23px;
+    height: 23px;
+  }
+  .udhar-page .khata-summary .khata-metric h2 {
+    font-size: 19px;
+  }
+  .udhar-page .khata-toolbar {
+    padding-inline: 14px;
+    gap: 14px;
+  }
+  .udhar-page .khata-due-filter {
+    border-left: 0;
+    padding-left: 0;
+  }
+  .udhar-page .khata-empty {
+    padding: 20px 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .udhar-page .khata-due-filter input::before {
+    transition: none;
+  }
+}

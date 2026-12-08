@@ -1081,18 +1081,21 @@ function BusinessSettings() {
                       <ImagePlus size={27} />
                     </span>
                   )}
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() =>
-                      perform("logo.choose", undefined, "Logo updated").catch(
-                        () => {},
-                      )
-                    }
-                  >
-                    <ImagePlus size={16} />
-                    Choose logo
-                  </button>
+                  <div>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() =>
+                        perform("logo.choose", undefined, "Logo updated").catch(
+                          () => {},
+                        )
+                      }
+                    >
+                      <ImagePlus size={16} />
+                      Choose logo
+                    </button>
+                    <p className="muted">PNG or JPEG, up to 3 MB.</p>
+                  </div>
                 </div>
                 <Field
                   label="Business name"

@@ -6,6 +6,9 @@ import "./styles.css";
 import "./auth.css";
 import "./dashboard.css";
 import "./products.css";
+import "./categories.css";
+import "./udhar.css";
+import "./purchases.css";
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ErrorBoundary>

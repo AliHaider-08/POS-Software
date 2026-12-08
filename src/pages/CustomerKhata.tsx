@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   Plus,
@@ -9,6 +9,8 @@ import {
   Pencil,
   Printer,
   Trash2,
+  Coins,
+  ContactRound,
 } from "lucide-react";
 import type { Row } from "../../shared/types";
 import {
@@ -54,6 +56,12 @@ export default function CustomerKhata() {
   const preferences = useApp((s) => s.preferences);
   const data = detail.data;
   const summaryReady = !summary.loading && !summary.error && !!summary.data;
+  const customers = summary.data?.customers || [];
+  const filteredCustomers = customers.filter(
+    (c: Row) =>
+      `${c.name} ${c.phone}`.toLowerCase().includes(search.toLowerCase()) &&
+      (!onlyDue || c.total_balance > 0),
+  );
   const monthPicker = (
     <label className="khata-month">
       Statement month
@@ -81,31 +89,36 @@ export default function CustomerKhata() {
   }
   return (
     <div className="khata-page">
-      <PageHeading
-        title={customerId !== null ? "Customer khata" : "Udhar / Loans"}
-        subtitle={
-          customerId !== null
-            ? "Add every visit to this same account. Purchases and payments keep their own dates."
-            : "Create a customer once, then record their purchases and repayments every day."
-        }
-        actions={
-          customerId !== null ? (
-            <button className="btn" onClick={() => setCustomerId(null)}>
-              <ArrowLeft size={16} />
-              All customers
-            </button>
-          ) : (
-            <button
-              className="btn primary"
-              disabled={!summaryReady}
-              onClick={() => setEdit({})}
-            >
-              <Plus size={17} />
-              Add khata customer
-            </button>
-          )
-        }
-      />
+      <div className="khata-page-heading">
+        <span className="khata-heading-icon">
+          <Users aria-hidden="true" />
+        </span>
+        <PageHeading
+          title={customerId !== null ? "Customer khata" : "Udhar / Loans"}
+          subtitle={
+            customerId !== null
+              ? "Add every visit to this same account. Purchases and payments keep their own dates."
+              : "Create a customer once, then record their purchases and repayments every day."
+          }
+          actions={
+            customerId !== null ? (
+              <button className="btn" onClick={() => setCustomerId(null)}>
+                <ArrowLeft size={16} />
+                All customers
+              </button>
+            ) : (
+              <button
+                className="btn primary"
+                disabled={!summaryReady}
+                onClick={() => setEdit({})}
+              >
+                <Plus size={17} />
+                Add khata customer
+              </button>
+            )
+          }
+        />
+      </div>
       {customerId === null ? (
         <>
           <div className="khata-summary">
@@ -113,6 +126,7 @@ export default function CustomerKhata() {
               label="Total customer udhar"
               value={summaryReady ? money(summary.data?.outstanding) : "—"}
               note="All customer visits · outstanding balance"
+              icon={<Wallet aria-hidden="true" />}
             />
             <Metric
               label="New udhar this month"
@@ -124,125 +138,152 @@ export default function CustomerKhata() {
                   : "—"
               }
               note="Unpaid daily purchases and existing linked balances"
+              icon={<ShoppingCart aria-hidden="true" />}
+              tone="peach"
             />
             <Metric
               label="Collected this month"
               value={summaryReady ? money(summary.data?.collected) : "—"}
               note="Repayments received"
+              icon={<Coins aria-hidden="true" />}
+              tone="green"
             />
             <Metric
               label="Khata customers"
               value={summaryReady ? summary.data?.customers.length || 0 : "—"}
               note="Separate account for every customer"
+              icon={<Users aria-hidden="true" />}
+              tone="purple"
             />
           </div>
-          <Section
-            title="Customer khata register"
-            subtitle="Use the same customer account every day. The month below filters the statement; it does not limit purchases."
-          >
-            <div className="toolbar khata-toolbar">
-              <SearchBox
-                value={search}
-                onChange={setSearch}
-                placeholder="Search khata customer or phone…"
-              />
-              {monthPicker}
-              <label className="khata-due-filter">
-                <input
-                  type="checkbox"
-                  checked={onlyDue}
-                  onChange={(e) => setOnlyDue(e.target.checked)}
+          <div className="khata-register-panel">
+            <Section
+              title="Customer khata register"
+              subtitle="Use the same customer account every day. The month below filters the statement; it does not limit purchases."
+              icon={<ContactRound aria-hidden="true" />}
+            >
+              <div className="toolbar khata-toolbar">
+                <SearchBox
+                  value={search}
+                  onChange={setSearch}
+                  placeholder="Search khata customer or phone…"
                 />
-                With outstanding udhar
-              </label>
-            </div>
-            <State loading={summary.loading} error={summary.error}>
-              <div className="khata-directory">
-                <Table
-                  rows={(summary.data?.customers || []).filter(
-                    (c: Row) =>
-                      `${c.name} ${c.phone}`
-                        .toLowerCase()
-                        .includes(search.toLowerCase()) &&
-                      (!onlyDue || c.total_balance > 0),
-                  )}
-                  empty="Add your first khata customer"
-                  columns={[
-                    {
-                      key: "name",
-                      label: "Customer",
-                      render: (c) => (
-                        <div className="udhar-contact">
-                          <b>{c.name}</b>
-                          <small>{c.phone || `Customer #${c.id}`}</small>
-                        </div>
-                      ),
-                    },
-                    {
-                      key: "monthly_income",
-                      label: "Monthly income / budget",
-                      render: (c) =>
-                        c.monthly_income ? money(c.monthly_income) : "Not set",
-                    },
-                    {
-                      key: "udhar",
-                      label: "Month's new udhar",
-                      render: (c) => money(c.udhar + c.loans),
-                    },
-                    {
-                      key: "collected",
-                      label: "Month's repayments",
-                      render: (c) => money(c.collected),
-                    },
-                    {
-                      key: "total_balance",
-                      label: "Total outstanding",
-                      render: (c) => (
-                        <b
-                          className={
-                            c.total_balance ? "maroon-text" : "success-text"
-                          }
-                        >
-                          {money(c.total_balance)}
-                        </b>
-                      ),
-                    },
-                    {
-                      key: "actions",
-                      label: "Actions",
-                      render: (c) => (
-                        <div className="row-actions">
-                          <button
-                            className="btn small-btn primary"
-                            onClick={() => setPurchase(c)}
-                          >
-                            Add daily purchase
-                          </button>
-                          <button
-                            className="btn small-btn"
-                            onClick={() => {
-                              setCustomerId(c.id);
-                              setView("daily");
-                            }}
-                          >
-                            Open khata
-                          </button>
-                          {c.total_balance > 0 && (
-                            <button
-                              className="text-btn"
-                              onClick={() => setCollect(c)}
-                            >
-                              Collect payment
-                            </button>
-                          )}
-                        </div>
-                      ),
-                    },
-                  ]}
-                />
+                {monthPicker}
+                <label className="khata-due-filter">
+                  <input
+                    type="checkbox"
+                    checked={onlyDue}
+                    onChange={(e) => setOnlyDue(e.target.checked)}
+                  />
+                  With outstanding udhar
+                </label>
               </div>
-            </State>
-          </Section>
+              <State loading={summary.loading} error={summary.error}>
+                <div className="khata-directory">
+                  {summaryReady && customers.length === 0 ? (
+                    <div className="khata-empty">
+                      <span className="khata-empty-icon">
+                        <Users aria-hidden="true" />
+                      </span>
+                      <h3>No customer accounts yet</h3>
+                      <p>
+                        Add a khata customer to start recording purchases and
+                        repayments.
+                      </p>
+                      <button
+                        className="btn primary"
+                        aria-label="Add your first khata customer"
+                        disabled={!summaryReady}
+                        onClick={() => setEdit({})}
+                      >
+                        <Plus size={17} aria-hidden="true" />
+                        Add khata customer
+                      </button>
+                    </div>
+                  ) : (
+                    <Table
+                      rows={filteredCustomers}
+                      empty="No khata customers match these filters"
+                      columns={[
+                        {
+                          key: "name",
+                          label: "Customer",
+                          render: (c) => (
+                            <div className="udhar-contact">
+                              <b>{c.name}</b>
+                              <small>{c.phone || `Customer #${c.id}`}</small>
+                            </div>
+                          ),
+                        },
+                        {
+                          key: "monthly_income",
+                          label: "Monthly income / budget",
+                          render: (c) =>
+                            c.monthly_income
+                              ? money(c.monthly_income)
+                              : "Not set",
+                        },
+                        {
+                          key: "udhar",
+                          label: "Month's new udhar",
+                          render: (c) => money(c.udhar + c.loans),
+                        },
+                        {
+                          key: "collected",
+                          label: "Month's repayments",
+                          render: (c) => money(c.collected),
+                        },
+                        {
+                          key: "total_balance",
+                          label: "Total outstanding",
+                          render: (c) => (
+                            <b
+                              className={
+                                c.total_balance ? "maroon-text" : "success-text"
+                              }
+                            >
+                              {money(c.total_balance)}
+                            </b>
+                          ),
+                        },
+                        {
+                          key: "actions",
+                          label: "Actions",
+                          render: (c) => (
+                            <div className="row-actions">
+                              <button
+                                className="btn small-btn primary"
+                                onClick={() => setPurchase(c)}
+                              >
+                                Add daily purchase
+                              </button>
+                              <button
+                                className="btn small-btn"
+                                onClick={() => {
+                                  setCustomerId(c.id);
+                                  setView("daily");
+                                }}
+                              >
+                                Open khata
+                              </button>
+                              {c.total_balance > 0 && (
+                                <button
+                                  className="text-btn"
+                                  onClick={() => setCollect(c)}
+                                >
+                                  Collect payment
+                                </button>
+                              )}
+                            </div>
+                          ),
+                        },
+                      ]}
+                    />
+                  )}
+                </div>
+              </State>
+            </Section>
+          </div>
           <div className="info-banner">
             <Users size={20} />
             <p>
@@ -601,16 +642,23 @@ function Metric({
   label,
   value,
   note,
+  icon = <Wallet aria-hidden="true" />,
+  tone = "rose",
 }: {
   label: string;
   value: string | number;
   note: string;
+  icon?: ReactNode;
+  tone?: "rose" | "peach" | "green" | "purple";
 }) {
   return (
-    <div className="stat-card">
-      <span>{label}</span>
-      <h2>{value}</h2>
-      <p>{note}</p>
+    <div className={`stat-card khata-metric ${tone}`}>
+      <div className="khata-metric-icon">{icon}</div>
+      <div className="khata-metric-copy">
+        <span>{label}</span>
+        <h2>{value}</h2>
+        <p>{note}</p>
+      </div>
     </div>
   );
 }

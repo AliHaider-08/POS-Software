@@ -55,7 +55,7 @@
 .auth-redesign .auth-store-badge {
   position: relative;
   flex-shrink: 0;
-  align-self: flex-start;
+  align-self: center;
   max-width: 100%;
   padding: 15px 20px 17px;
   border: 1px solid #fff;
