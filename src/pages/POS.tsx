@@ -23,6 +23,7 @@ import {
   Apple,
   Carrot,
   ShoppingBasket,
+  Smartphone,
 } from "lucide-react";
 import { create } from "zustand";
 import type { Row } from "../../shared/types";
@@ -34,6 +35,15 @@ import {
   sellingQuantityError,
 } from "../../shared/selling";
 import ChickenSaleDialog from "../components/ChickenSaleDialog";
+import PacketSaleDialog from "../components/PacketSaleDialog";
+import MobileServiceSaleDialog from "../components/MobileServiceSaleDialog";
+import {
+  isMobileService,
+  isMobileServiceCategory,
+  isVariableMobileService,
+  mobileServiceAliases,
+} from "../../shared/mobile-services";
+import { packetEnabled, saleMultiplier } from "../../shared/diapers";
 import {
   api,
   Badge,
@@ -52,6 +62,14 @@ import {
 } from "../lib";
 type CartLine = {
   product_id: number;
+  line_id?: string;
+  service_type?: "easyload" | "package";
+  service_wallet_id?: number;
+  service_phone?: string;
+  service_value?: number;
+  service_reference?: string;
+  sale_unit?: "base" | "packet";
+  packet_size?: number;
   quantity: number;
   unit_price: number;
   discount: number;
@@ -67,6 +85,8 @@ type CartState = {
   set: (p: Partial<CartState>) => void;
   clear: () => void;
 };
+const cartLineKey = (line: CartLine) =>
+  line.line_id || `${line.product_id}:${line.sale_unit || "base"}`;
 const useCart = create<CartState>((set) => ({
   owner_id: null,
   items: [],
@@ -110,6 +130,7 @@ export function beginCustomerSale(customerId: number) {
   useApp.getState().navigate("POS / New Sale");
 }
 function categoryIcon(name: string) {
+  if (isMobileServiceCategory(name)) return Smartphone;
   if (/chicken|meat/i.test(name)) return Drumstick;
   if (/dairy|milk/i.test(name)) return Milk;
   if (/fruit/i.test(name)) return Apple;
@@ -141,6 +162,11 @@ export default function POS() {
   } | null>(null);
   const [editPrices, setEditPrices] = useState(false);
   const [chicken, setChicken] = useState<Row | null>(null);
+  const [packet, setPacket] = useState<Row | null>(null);
+  const [mobileService, setMobileService] = useState<{
+    product: Row;
+    line?: CartLine;
+  } | null>(null);
   const scan = useRef<HTMLInputElement>(null);
   const billLines = useRef<HTMLDivElement>(null);
   const scannedLine = useRef<HTMLDivElement>(null);
@@ -154,7 +180,9 @@ export default function POS() {
     cancel ||
     completed ||
     openRegister ||
-    chicken
+    chicken ||
+    packet ||
+    mobileService
   );
   useEffect(() => {
     if (user && cart.owner_id !== user.id) {
@@ -218,7 +246,9 @@ export default function POS() {
     (p: Row) =>
       (!category || p.category_id === Number(category)) &&
       (!family || p.family_id === Number(family)) &&
-      `${p.name} ${p.barcode}`.toLowerCase().includes(query.toLowerCase()),
+      `${p.name} ${p.barcode} ${p.brand || ""} ${mobileServiceAliases(p)}`
+        .toLowerCase()
+        .includes(query.toLowerCase()),
   );
   useEffect(() => {
     const container = billLines.current;
@@ -256,21 +286,49 @@ export default function POS() {
     if (!loading && !modalOpen && data?.settings.scanner_auto_focus)
       scan.current?.focus();
   }, [modalOpen, loading]);
-  function change(id: number, patch: Partial<CartLine>) {
+  function change(
+    id: number,
+    patch: Partial<CartLine>,
+    saleUnit?: "base" | "packet",
+    lineId?: string,
+  ) {
     const product = products.find((p: Row) => p.id === id);
+    if (
+      isMobileService(product) &&
+      patch.quantity !== undefined &&
+      patch.quantity !== 1000
+    ) {
+      notify("Record each mobile service as one transaction.", true);
+      return;
+    }
+    const unit = saleUnit === "packet" ? "Packet" : product?.unit;
+    const otherStock = cart.items
+      .filter(
+        (i) =>
+          i.product_id === id &&
+          (i.sale_unit || "base") !== (saleUnit || "base"),
+      )
+      .reduce(
+        (sum, line) =>
+          sum + line.quantity * saleMultiplier(product || {}, line.sale_unit),
+        0,
+      );
     if (
       patch.quantity !== undefined &&
       product &&
-      !validSellingQuantity(patch.quantity, product.unit)
+      !validSellingQuantity(patch.quantity, unit)
     ) {
-      notify(sellingQuantityError(product.unit), true);
+      notify(sellingQuantityError(unit), true);
       return;
     }
     if (
       patch.quantity !== undefined &&
       (!Number.isSafeInteger(patch.quantity) ||
         patch.quantity <= 0 ||
-        (product && patch.quantity > product.sellable_stock))
+        (product &&
+          !isMobileService(product) &&
+          patch.quantity * saleMultiplier(product, saleUnit) + otherStock >
+            product.sellable_stock))
     ) {
       notify(
         `Only ${qty(product?.sellable_stock || 0)} ${product?.unit || ""} available for ${product?.name || "this product"}.`,
@@ -280,12 +338,21 @@ export default function POS() {
     }
     cart.set({
       items: cart.items.map((i) =>
-        i.product_id === id ? { ...i, ...patch } : i,
+        i.product_id === id &&
+        (i.sale_unit || "base") === (saleUnit || "base") &&
+        (i.line_id || "") === (lineId || "")
+          ? { ...i, ...patch }
+          : i,
       ),
     });
   }
   function add(p: Row) {
     if (modalOpen || busy || checkoutLock.current) return;
+    if (isMobileService(p)) {
+      setMobileService({ product: p });
+      setQuery("");
+      return;
+    }
     if (p.sellable_stock <= 0) {
       notify("No eligible stock available for this product.", true);
       setLastScan(null);
@@ -294,6 +361,11 @@ export default function POS() {
       return;
     }
     // Read the current bill so consecutive scans cannot use an older render.
+    if (packetEnabled(p)) {
+      setPacket(p);
+      setQuery("");
+      return;
+    }
     if (isWeighedChicken(p.category, p.unit)) {
       setChicken(p);
       setQuery("");
@@ -578,14 +650,20 @@ export default function POS() {
                           className="pos-product"
                           key={p.id}
                           onClick={() => add(p)}
-                          disabled={p.sellable_stock <= 0}
+                          disabled={
+                            !isMobileService(p) && p.sellable_stock <= 0
+                          }
                         >
                           <span className="pos-product-icon">
                             <ProductIcon size={28} />
                           </span>
                           <span className="pos-product-copy">
                             <b>{p.name}</b>
-                            <small>{p.barcode || p.category}</small>
+                            <small>
+                              {[p.brand, p.barcode || p.category]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </small>
                             <span
                               className={
                                 p.sellable_stock <= p.min_stock
@@ -593,13 +671,25 @@ export default function POS() {
                                   : "stock-count"
                               }
                             >
-                              {p.sellable_stock > 0
-                                ? `${qty(p.sellable_stock)} ${p.unit} available`
-                                : "Out of stock"}
+                              {isMobileService(p)
+                                ? `Balance ${money(data?.mobile_wallets.find((w: Row) => w.id === p.mobile_wallet_id)?.balance || 0)}`
+                                : p.sellable_stock > 0
+                                  ? `${qty(p.sellable_stock)} ${p.unit} available`
+                                  : "Out of stock"}
                             </span>
                           </span>
                           <span className="pos-product-price">
-                            <strong>{money(p.selling_price)}</strong>
+                            <strong>
+                              {isVariableMobileService(p)
+                                ? "Enter amount"
+                                : money(p.selling_price)}
+                            </strong>
+                            {packetEnabled(p) && (
+                              <small>
+                                {money(p.packet_price)} / packet of{" "}
+                                {p.packet_size}
+                              </small>
+                            )}
                             <Plus size={16} />
                           </span>
                         </button>
@@ -715,7 +805,7 @@ export default function POS() {
                               ? scannedLine
                               : null
                           }
-                          key={line.product_id}
+                          key={cartLineKey(line)}
                         >
                           <div className="pos-bill-row">
                             <span className="pos-line-number">{index + 1}</span>
@@ -728,11 +818,42 @@ export default function POS() {
                                 <span className="pos-line-unit-rate">
                                   {money(line.unit_price)} /{" "}
                                 </span>
-                                {product?.unit}
+                                {line.sale_unit === "packet"
+                                  ? `Packet (${line.packet_size || product?.packet_size} pieces)`
+                                  : product?.unit}
+                                {product?.brand ? ` · ${product.brand}` : ""}
                                 {line.discount > 0
                                   ? ` · Discount ${money(line.discount)}`
                                   : ""}
                               </small>
+                              {line.service_phone && (
+                                <small>
+                                  Mobile: {line.service_phone}
+                                  {line.service_reference
+                                    ? ` · ${line.service_reference}`
+                                    : ""}
+                                </small>
+                              )}
+                              {product && isMobileService(product) && (
+                                <button
+                                  className="text-btn"
+                                  type="button"
+                                  onClick={() =>
+                                    setMobileService({ product, line })
+                                  }
+                                >
+                                  Edit service
+                                </button>
+                              )}
+                              {product && packetEnabled(product) && (
+                                <button
+                                  type="button"
+                                  className="text-btn"
+                                  onClick={() => setPacket(product)}
+                                >
+                                  Piece / packet
+                                </button>
+                              )}
                               {product &&
                                 isWeighedChicken(
                                   product.category,
@@ -751,15 +872,23 @@ export default function POS() {
                             <div className="quantity-stepper">
                               <button
                                 aria-label={`Decrease ${product?.name}`}
+                                disabled={isMobileService(product)}
                                 onClick={() =>
-                                  change(line.product_id, {
-                                    quantity: Math.max(
-                                      Number(
-                                        quantityStep(product?.unit || "Piece"),
-                                      ) * 1000,
-                                      line.quantity - 1000,
-                                    ),
-                                  })
+                                  change(
+                                    line.product_id,
+                                    {
+                                      quantity: Math.max(
+                                        Number(
+                                          quantityStep(
+                                            product?.unit || "Piece",
+                                          ),
+                                        ) * 1000,
+                                        line.quantity - 1000,
+                                      ),
+                                    },
+                                    line.sale_unit,
+                                    line.line_id,
+                                  )
                                 }
                               >
                                 <Minus size={14} />
@@ -767,26 +896,42 @@ export default function POS() {
                               <input
                                 aria-label={`Quantity for ${product?.name}`}
                                 type="number"
+                                readOnly={isMobileService(product)}
                                 min={quantityStep(product?.unit || "Piece")}
                                 step={quantityStep(product?.unit || "Piece")}
                                 value={line.quantity / 1000}
                                 onChange={(e) =>
-                                  change(line.product_id, {
-                                    quantity: Math.max(
-                                      Number(
-                                        quantityStep(product?.unit || "Piece"),
-                                      ) * 1000,
-                                      Math.round(Number(e.target.value) * 1000),
-                                    ),
-                                  })
+                                  change(
+                                    line.product_id,
+                                    {
+                                      quantity: Math.max(
+                                        Number(
+                                          quantityStep(
+                                            product?.unit || "Piece",
+                                          ),
+                                        ) * 1000,
+                                        Math.round(
+                                          Number(e.target.value) * 1000,
+                                        ),
+                                      ),
+                                    },
+                                    line.sale_unit,
+                                    line.line_id,
+                                  )
                                 }
                               />
                               <button
                                 aria-label={`Increase ${product?.name}`}
+                                disabled={isMobileService(product)}
                                 onClick={() =>
-                                  change(line.product_id, {
-                                    quantity: line.quantity + 1000,
-                                  })
+                                  change(
+                                    line.product_id,
+                                    {
+                                      quantity: line.quantity + 1000,
+                                    },
+                                    line.sale_unit,
+                                    line.line_id,
+                                  )
                                 }
                               >
                                 <Plus size={14} />
@@ -808,7 +953,7 @@ export default function POS() {
                               onClick={() =>
                                 cart.set({
                                   items: cart.items.filter(
-                                    (i) => i.product_id !== line.product_id,
+                                    (i) => cartLineKey(i) !== cartLineKey(line),
                                   ),
                                 })
                               }
@@ -828,11 +973,16 @@ export default function POS() {
                                     step="0.01"
                                     value={line.unit_price / 100}
                                     onChange={(e) =>
-                                      change(line.product_id, {
-                                        unit_price: Math.round(
-                                          Number(e.target.value) * 100,
-                                        ),
-                                      })
+                                      change(
+                                        line.product_id,
+                                        {
+                                          unit_price: Math.round(
+                                            Number(e.target.value) * 100,
+                                          ),
+                                        },
+                                        line.sale_unit,
+                                        line.line_id,
+                                      )
                                     }
                                   />
                                 </label>
@@ -847,11 +997,16 @@ export default function POS() {
                                     step="0.01"
                                     value={line.discount / 100}
                                     onChange={(e) =>
-                                      change(line.product_id, {
-                                        discount: Math.round(
-                                          Number(e.target.value) * 100,
-                                        ),
-                                      })
+                                      change(
+                                        line.product_id,
+                                        {
+                                          discount: Math.round(
+                                            Number(e.target.value) * 100,
+                                          ),
+                                        },
+                                        line.sale_unit,
+                                        line.line_id,
+                                      )
                                     }
                                   />
                                 </label>
@@ -1110,6 +1265,103 @@ export default function POS() {
             </div>
           </Form>
         </Modal>
+      )}
+      {mobileService && (
+        <MobileServiceSaleDialog
+          product={mobileService.product}
+          line={mobileService.line}
+          canPrice={!!canPrice}
+          balance={Math.max(
+            0,
+            (data?.mobile_wallets.find(
+              (w: Row) => w.id === mobileService.product.mobile_wallet_id,
+            )?.balance || 0) -
+              cart.items
+                .filter(
+                  (line) =>
+                    line.service_wallet_id ===
+                      mobileService.product.mobile_wallet_id &&
+                    (!mobileService.line ||
+                      line.line_id !== mobileService.line.line_id),
+                )
+                .reduce((sum, line) => sum + (line.service_value || 0), 0),
+          )}
+          onClose={() => setMobileService(null)}
+          onApply={(value) => {
+            const current = useCart.getState();
+            const line: CartLine = {
+              ...value,
+              product_id: mobileService.product.id,
+              line_id: mobileService.line?.line_id || crypto.randomUUID(),
+              service_type: mobileService.product.service_type,
+              service_wallet_id: mobileService.product.mobile_wallet_id,
+              quantity: 1000,
+              discount: mobileService.line?.discount || 0,
+            };
+            current.set({
+              items: mobileService.line
+                ? current.items.map((item) =>
+                    item.line_id === line.line_id ? line : item,
+                  )
+                : [...current.items, line],
+            });
+            setLastScan({
+              id: line.product_id,
+              name: mobileService.product.name,
+              quantity: 1000,
+            });
+            setMobileService(null);
+          }}
+        />
+      )}
+      {packet && (
+        <PacketSaleDialog
+          product={packet}
+          lines={cart.items.filter((line) => line.product_id === packet.id)}
+          onClose={() => setPacket(null)}
+          onApply={(pieces, packets) => {
+            const current = useCart.getState();
+            const existing = current.items.filter(
+              (line) => line.product_id === packet.id,
+            );
+            const next: CartLine[] = [];
+            for (const saleUnit of ["base", "packet"] as const) {
+              const quantity = saleUnit === "packet" ? packets : pieces;
+              if (!quantity) continue;
+              const old = existing.find(
+                (line) => (line.sale_unit || "base") === saleUnit,
+              );
+              next.push({
+                product_id: packet.id,
+                sale_unit: saleUnit,
+                ...(saleUnit === "packet"
+                  ? { packet_size: packet.packet_size }
+                  : {}),
+                quantity,
+                unit_price:
+                  old?.unit_price ??
+                  (saleUnit === "packet"
+                    ? packet.packet_price
+                    : packet.selling_price),
+                discount: old?.discount || 0,
+              });
+            }
+            current.set({
+              items: [
+                ...current.items.filter(
+                  (line) => line.product_id !== packet.id,
+                ),
+                ...next,
+              ],
+            });
+            setLastScan({
+              id: packet.id,
+              name: packet.name,
+              quantity: pieces + packets * packet.packet_size,
+            });
+            setPacket(null);
+          }}
+        />
       )}
       {chicken && (
         <ChickenSaleDialog

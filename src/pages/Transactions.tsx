@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { quantityStep } from "../../shared/selling";
 import {
   Plus,
   Printer,
@@ -182,11 +183,28 @@ export function Sales() {
             <Table
               rows={detail.items}
               columns={[
-                { key: "product_name", label: "Product" },
+                {
+                  key: "product_name",
+                  label: "Product",
+                  render: (r) => (
+                    <>
+                      <b>{r.product_name}</b>
+                      {r.service_phone && (
+                        <small className="muted">
+                          {" "}
+                          · Mobile: {r.service_phone}
+                          {r.service_reference
+                            ? ` · ${r.service_reference}`
+                            : ""}
+                        </small>
+                      )}
+                    </>
+                  ),
+                },
                 {
                   key: "quantity",
                   label: "Qty",
-                  render: (r) => qty(r.quantity),
+                  render: (r) => `${qty(r.quantity)} ${r.unit || ""}`,
                 },
                 {
                   key: "unit_price",
@@ -322,7 +340,10 @@ function ReturnForm({
                 .map((l) => ({
                   sale_item_id: l.id,
                   quantity: l.returnQty,
-                  restock: l.restock,
+                  restock: l.service_type ? false : l.restock,
+                  ...(l.service_type
+                    ? { restore_mobile_balance: !!l.restoreMobile }
+                    : {}),
                 })),
               payment_method: f.get("method"),
               reason: f.get("reason"),
@@ -354,6 +375,13 @@ function ReturnForm({
           >
             Select full return
           </button>
+          {sale.items.some((item: Row) => item.service_type) && (
+            <p className="muted">
+              For mobile services, select provider refund only if the provider
+              has already returned that balance. A customer refund alone does
+              not reverse the load or restore airtime.
+            </p>
+          )}
           <Table
             rows={lines}
             columns={[
@@ -361,7 +389,8 @@ function ReturnForm({
               {
                 key: "remaining",
                 label: "Returnable",
-                render: (r) => qty(r.quantity - r.returned),
+                render: (r) =>
+                  `${qty(r.quantity - r.returned)} ${r.unit || ""}`,
               },
               {
                 key: "returnQty",
@@ -370,7 +399,7 @@ function ReturnForm({
                   <input
                     aria-label={`Return quantity ${r.product_name}`}
                     type="number"
-                    step="0.001"
+                    step={quantityStep(r.unit || "Piece")}
                     min="0"
                     max={(r.quantity - r.returned) / 1000}
                     value={r.returnQty / 1000}
@@ -393,22 +422,36 @@ function ReturnForm({
               },
               {
                 key: "restock",
-                label: "Inspected & sellable",
+                label: "Restock / provider refund",
                 render: (r) => (
-                  <input
-                    aria-label={`Approve restock ${r.product_name}`}
-                    type="checkbox"
-                    checked={r.restock}
-                    onChange={(e) =>
-                      setLines(
-                        lines.map((l) =>
-                          l.id === r.id
-                            ? { ...l, restock: e.target.checked }
-                            : l,
-                        ),
-                      )
-                    }
-                  />
+                  <label className="checkbox">
+                    <input
+                      aria-label={
+                        r.service_type
+                          ? `Provider confirmed balance refund for ${r.product_name}`
+                          : `Approve restock ${r.product_name}`
+                      }
+                      type="checkbox"
+                      checked={r.service_type ? !!r.restoreMobile : r.restock}
+                      onChange={(e) =>
+                        setLines(
+                          lines.map((l) =>
+                            l.id === r.id
+                              ? {
+                                  ...l,
+                                  ...(r.service_type
+                                    ? { restoreMobile: e.target.checked }
+                                    : { restock: e.target.checked }),
+                                }
+                              : l,
+                          ),
+                        )
+                      }
+                    />
+                    {r.service_type
+                      ? "Provider refunded balance"
+                      : "Inspected & sellable"}
+                  </label>
                 ),
               },
             ]}

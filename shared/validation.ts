@@ -79,6 +79,21 @@ export const product = z.object({
   unit_id: id,
   purchase_price: money,
   selling_price: money,
+  service_type: z.enum(["", "easyload", "package"]).optional(),
+  mobile_wallet_id: id.nullable().optional(),
+  service_debit: money.optional(),
+  service_variable_price: z.boolean().optional(),
+  mobile_balance: money.optional(),
+  mobile_balance_expected: money.optional(),
+  mobile_balance_request_id: z.string().uuid().optional(),
+  packet_size: z
+    .number()
+    .int()
+    .min(0)
+    .max(10000)
+    .refine((n) => n !== 1, "A packet must contain at least two pieces.")
+    .optional(),
+  packet_price: money.optional(),
   min_stock: money,
   expiry_tracking: z.boolean(),
   description: z.string().max(2000).default(""),
@@ -94,6 +109,14 @@ export const product = z.object({
 });
 export const line = z.object({
   product_id: id,
+  line_id: z.union([z.string().uuid(), z.literal("")]).optional(),
+  service_type: z.enum(["", "easyload", "package"]).optional(),
+  service_wallet_id: id.nullable().optional(),
+  service_phone: z.string().trim().max(25).optional(),
+  service_value: money.optional(),
+  service_reference: z.string().trim().max(100).optional(),
+  sale_unit: z.enum(["base", "packet"]).optional(),
+  packet_size: z.number().int().min(0).max(10000).optional(),
   quantity,
   unit_price: money,
   discount: money.default(0),
@@ -250,7 +273,14 @@ export const loanRepayment = z.object({
 export const returns = z.object({
   sale_id: id,
   items: z
-    .array(z.object({ sale_item_id: id, quantity, restock: z.boolean() }))
+    .array(
+      z.object({
+        sale_item_id: id,
+        quantity,
+        restock: z.boolean(),
+        restore_mobile_balance: z.boolean().optional(),
+      }),
+    )
     .min(1),
   payment_method: text,
   reason: z.string().trim().min(3).max(500),

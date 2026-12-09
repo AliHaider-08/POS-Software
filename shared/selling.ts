@@ -1,6 +1,7 @@
 import { getProductLooseUnit } from "./subtypes";
 import { isChickenCategory } from "./chicken";
 import { getHouseholdProfile } from "./household";
+import { isDiaperProduct } from "./diapers";
 
 export const isMeasuredUnit = (unit: string) =>
   ["Kilogram", "Gram", "Litre", "Millilitre"].includes(unit);
@@ -35,6 +36,14 @@ export function sellingRecommendation(
   variant = "",
   preferredMode?: string,
 ) {
+  if (isDiaperProduct(category, name))
+    return {
+      unit: "Piece",
+      mode: "packaged",
+      looseUnit: "Piece",
+      guidance:
+        "Stock and purchase prices are per individual diaper. Set pieces per packet and a separate packet selling price to sell either way.",
+    };
   if (isChickenCategory(category))
     return {
       unit: "Kilogram",

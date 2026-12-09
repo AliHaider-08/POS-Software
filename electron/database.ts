@@ -7,7 +7,7 @@ import { migrateSecurity } from "./security-migration";
 import { categorySubtypeDefaults } from "../shared/subtypes";
 import { categoryBrandDefaults } from "../shared/brands";
 import { mergeDuplicateProducts } from "./product-merge";
-export const DATABASE_VERSION = 17;
+export const DATABASE_VERSION = 20;
 export const PRODUCT_FAMILY_TRIGGERS = [
   "guard_product_family_insert",
   "guard_product_family_update",
@@ -459,9 +459,139 @@ export function openDatabase(filename: string): DB {
         mergeDuplicateProducts(db);
         db.prepare("INSERT INTO schema_migrations(version) VALUES(17)").run();
       })();
-    if (db.pragma("quick_check(1)", { simple: true }) !== "ok")
+    if ((current.version || 0) < 18)
+      db.transaction(() => {
+        db.exec(`ALTER TABLE products ADD COLUMN packet_size INTEGER NOT NULL DEFAULT 0 CHECK(packet_size=0 OR packet_size BETWEEN 2 AND 10000);
+          ALTER TABLE products ADD COLUMN packet_price INTEGER NOT NULL DEFAULT 0 CHECK(packet_price>=0);
+          ALTER TABLE sale_items ADD COLUMN units_per_sale INTEGER NOT NULL DEFAULT 1 CHECK(units_per_sale>=1);
+          ALTER TABLE sale_items ADD COLUMN unit_name TEXT NOT NULL DEFAULT '';
+          CREATE TABLE held_sale_items_v18(
+            id INTEGER PRIMARY KEY,held_sale_id INTEGER NOT NULL REFERENCES held_sales(id) ON DELETE CASCADE,
+            product_id INTEGER NOT NULL REFERENCES products(id),quantity INTEGER NOT NULL CHECK(quantity>0),
+            unit_price INTEGER NOT NULL CHECK(unit_price>=0),discount INTEGER NOT NULL DEFAULT 0 CHECK(discount>=0),
+            sale_unit TEXT NOT NULL DEFAULT 'base' CHECK(sale_unit IN ('base','packet')),
+            packet_size INTEGER NOT NULL DEFAULT 0 CHECK(packet_size>=0),
+            UNIQUE(held_sale_id,product_id,sale_unit));
+          INSERT INTO held_sale_items_v18(id,held_sale_id,product_id,quantity,unit_price,discount)
+            SELECT id,held_sale_id,product_id,quantity,unit_price,discount FROM held_sale_items;
+          DROP TABLE held_sale_items;
+          ALTER TABLE held_sale_items_v18 RENAME TO held_sale_items;
+          DROP INDEX idx_products_family_variant;
+          CREATE UNIQUE INDEX idx_products_family_variant ON products(family_id,variant COLLATE NOCASE,COALESCE(brand_id,0)) WHERE family_id IS NOT NULL;`);
+        db.prepare(
+          "INSERT OR IGNORE INTO categories(name,subtype_suggestions) VALUES(?,?)",
+        ).run(
+          "Baby Care / Diapers",
+          JSON.stringify(categorySubtypeDefaults("Baby Care / Diapers")),
+        );
+        // Preserve links for pending purchase documents when brand becomes part of subtype identity.
+        for (const row of db
+          .prepare("SELECT identity,description FROM purchase_product_links")
+          .all() as { identity: string; description: string }[]) {
+          if (row.identity.startsWith("[")) {
+            const identity = JSON.parse(row.identity);
+            const description = JSON.parse(row.description);
+            if (identity.length === 3)
+              db.prepare(
+                "UPDATE purchase_product_links SET identity=? WHERE identity=?",
+              ).run(
+                JSON.stringify([...identity, description[4] || ""]),
+                row.identity,
+              );
+          }
+        }
+        db.prepare("INSERT INTO schema_migrations(version) VALUES(18)").run();
+      })();
+    if ((current.version || 0) < 19)
+      db.transaction(() => {
+        db.exec(`CREATE TABLE mobile_wallets(
+          id INTEGER PRIMARY KEY, brand_id INTEGER NOT NULL UNIQUE REFERENCES brands(id),
+          balance INTEGER NOT NULL DEFAULT 0 CHECK(balance>=0),
+          cost_balance INTEGER NOT NULL DEFAULT 0 CHECK(cost_balance>=0 AND (balance>0 OR cost_balance=0)),
+          created_at TEXT NOT NULL DEFAULT(datetime('now','localtime')));
+          CREATE TABLE mobile_wallet_movements(
+          id INTEGER PRIMARY KEY,wallet_id INTEGER NOT NULL REFERENCES mobile_wallets(id),
+          amount INTEGER NOT NULL,cost_change INTEGER NOT NULL DEFAULT 0,kind TEXT NOT NULL CHECK(kind IN ('opening','topup','sale','refund')),
+          reference TEXT NOT NULL DEFAULT '',sale_item_id INTEGER REFERENCES sale_items(id),return_item_id INTEGER REFERENCES sale_return_items(id),
+          note TEXT NOT NULL DEFAULT '',request_id TEXT NOT NULL UNIQUE,fingerprint TEXT NOT NULL,
+          user_id INTEGER NOT NULL REFERENCES users(id),created_at TEXT NOT NULL DEFAULT(datetime('now','localtime')));
+          ALTER TABLE products ADD COLUMN service_type TEXT NOT NULL DEFAULT '' CHECK(service_type IN ('','easyload','package'));
+          ALTER TABLE products ADD COLUMN mobile_wallet_id INTEGER REFERENCES mobile_wallets(id);
+          ALTER TABLE products ADD COLUMN service_debit INTEGER NOT NULL DEFAULT 0 CHECK(service_debit>=0);
+          ALTER TABLE sale_items ADD COLUMN service_type TEXT NOT NULL DEFAULT '';
+          ALTER TABLE sale_items ADD COLUMN mobile_wallet_id INTEGER REFERENCES mobile_wallets(id);
+          ALTER TABLE sale_items ADD COLUMN service_phone TEXT NOT NULL DEFAULT '';
+          ALTER TABLE sale_items ADD COLUMN service_value INTEGER NOT NULL DEFAULT 0 CHECK(service_value>=0);
+          ALTER TABLE sale_items ADD COLUMN service_reference TEXT NOT NULL DEFAULT '';
+          CREATE TABLE held_sale_items_v19(
+            id INTEGER PRIMARY KEY,held_sale_id INTEGER NOT NULL REFERENCES held_sales(id) ON DELETE CASCADE,
+            product_id INTEGER NOT NULL REFERENCES products(id),quantity INTEGER NOT NULL CHECK(quantity>0),
+            unit_price INTEGER NOT NULL CHECK(unit_price>=0),discount INTEGER NOT NULL DEFAULT 0 CHECK(discount>=0),
+            sale_unit TEXT NOT NULL DEFAULT 'base' CHECK(sale_unit IN ('base','packet')),
+            packet_size INTEGER NOT NULL DEFAULT 0 CHECK(packet_size>=0),line_id TEXT NOT NULL DEFAULT '',
+            service_type TEXT NOT NULL DEFAULT '',service_wallet_id INTEGER REFERENCES mobile_wallets(id),
+            service_phone TEXT NOT NULL DEFAULT '',service_value INTEGER NOT NULL DEFAULT 0 CHECK(service_value>=0),
+            service_reference TEXT NOT NULL DEFAULT '',UNIQUE(held_sale_id,product_id,sale_unit,line_id));
+          INSERT INTO held_sale_items_v19(id,held_sale_id,product_id,quantity,unit_price,discount,sale_unit,packet_size)
+            SELECT id,held_sale_id,product_id,quantity,unit_price,discount,sale_unit,packet_size FROM held_sale_items;
+          DROP TABLE held_sale_items;
+          ALTER TABLE held_sale_items_v19 RENAME TO held_sale_items;`);
+        db.prepare("INSERT OR IGNORE INTO units(name) VALUES('Service')").run();
+        db.prepare(
+          "INSERT OR IGNORE INTO categories(name,subtype_suggestions) VALUES(?,?)",
+        ).run(
+          "Mobile Services",
+          JSON.stringify([
+            "Easyload",
+            "Direct package",
+            "Daily",
+            "Weekly",
+            "Monthly",
+          ]),
+        );
+        db.prepare("INSERT INTO schema_migrations(version) VALUES(19)").run();
+      })();
+    if ((current.version || 0) < 20)
+      db.transaction(() => {
+        db.exec(`ALTER TABLE products ADD COLUMN service_variable_price INTEGER NOT NULL DEFAULT 0 CHECK(service_variable_price IN (0,1));
+          CREATE TABLE mobile_wallet_movements_v20(
+            id INTEGER PRIMARY KEY,wallet_id INTEGER NOT NULL REFERENCES mobile_wallets(id),
+            amount INTEGER NOT NULL,cost_change INTEGER NOT NULL DEFAULT 0,
+            kind TEXT NOT NULL CHECK(kind IN ('opening','topup','sale','refund','adjustment')),
+            reference TEXT NOT NULL DEFAULT '',sale_item_id INTEGER REFERENCES sale_items(id),return_item_id INTEGER REFERENCES sale_return_items(id),
+            note TEXT NOT NULL DEFAULT '',request_id TEXT NOT NULL UNIQUE,fingerprint TEXT NOT NULL,
+            user_id INTEGER NOT NULL REFERENCES users(id),created_at TEXT NOT NULL DEFAULT(datetime('now','localtime')));
+          INSERT INTO mobile_wallet_movements_v20 SELECT * FROM mobile_wallet_movements;
+          DROP TABLE mobile_wallet_movements;
+          ALTER TABLE mobile_wallet_movements_v20 RENAME TO mobile_wallet_movements;`);
+        const category = db
+          .prepare(
+            "SELECT id,subtype_suggestions FROM categories WHERE name='Mobile Services' COLLATE NOCASE",
+          )
+          .get() as { id: number; subtype_suggestions: string } | undefined;
+        if (
+          category &&
+          category.subtype_suggestions ===
+            JSON.stringify([
+              "Easyload",
+              "Direct package",
+              "Daily",
+              "Weekly",
+              "Monthly",
+            ])
+        )
+          db.prepare(
+            "UPDATE categories SET subtype_suggestions=? WHERE id=?",
+          ).run(JSON.stringify(["Easy Load", "Direct Payment"]), category.id);
+        db.prepare("INSERT INTO schema_migrations(version) VALUES(20)").run();
+      })();
+    if (db.pragma("integrity_check(1)", { simple: true }) !== "ok")
       throw new Error(
         "Database integrity check failed. Preserve this database and restore a verified backup.",
+      );
+    if ((db.pragma("foreign_key_check") as unknown[]).length)
+      throw new Error(
+        "Database contains broken record references. Preserve this database and restore a verified backup before using the store.",
       );
     return db;
   } catch (error) {

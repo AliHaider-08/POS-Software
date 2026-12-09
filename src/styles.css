@@ -840,48 +840,11 @@ code {
 .stat-icon svg {
   stroke-width: 1.8;
 }
-.setup-banner {
-  border: 1px solid #eadbe1;
-  background: #f3e8ed;
-  display: flex;
-  gap: 15px;
-  align-items: center;
-  border-radius: 9px;
-  padding: 16px 19px;
-  margin-bottom: 20px;
-}
-.setup-icon {
-  width: 43px;
-  height: 43px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #963e53;
-  border: 1px solid #e5ced7;
-  border-radius: 10px;
-  background: #fbf6f8;
-}
-.setup-banner h3 {
-  font-size: 13px;
-  color: #73374a;
-}
 .purchase-unit {
   display: block;
   margin-top: 5px;
   color: #806a77;
   font-size: 11px;
-}
-.setup-banner p {
-  font-size: 11px;
-  color: #a07888;
-  margin-top: 3px;
-}
-.setup-banner .btn {
-  margin-left: auto;
-  font-size: 11px;
-  background: #fff9fc;
-  border-color: #dfc7d0;
-  color: #702638;
 }
 .card {
   background: #fff;
@@ -2364,12 +2327,6 @@ td .icon-btn {
   .actions {
     flex-wrap: wrap;
     justify-content: flex-end;
-  }
-  .setup-banner p {
-    max-width: 340px;
-  }
-  .setup-banner .btn {
-    font-size: 10px;
   }
   .auth-brand h1 {
     font-size: 45px;

@@ -16,6 +16,7 @@ import {
 } from "../lib";
 import ProductFormFields from "./ProductFormFields";
 import { findMatchingProduct } from "../../shared/product-identity";
+import { isMobileService } from "../../shared/mobile-services";
 
 export default function StockReceiptForm({
   catalog,
@@ -147,6 +148,8 @@ export default function StockReceiptForm({
               brand: draftChicken ? "" : String(f.get("brand") || ""),
               purchase_price: paisa(f.get("purchase_price")),
               selling_price: paisa(f.get("selling_price")),
+              packet_size: Number(f.get("packet_size") || 0),
+              packet_price: paisa(f.get("packet_price")),
               min_stock: scaled(f.get("min_stock")),
               expiry_tracking: !draftChicken && f.has("expiry_tracking"),
               description: String(f.get("description") || ""),
@@ -336,7 +339,7 @@ export default function StockReceiptForm({
             >
               <option value="">+ Select an existing product</option>
               {catalog.products
-                .filter((p: Row) => p.active)
+                .filter((p: Row) => p.active && !isMobileService(p))
                 .map((product: Row) => (
                   <option key={product.id} value={product.id}>
                     {product.name}

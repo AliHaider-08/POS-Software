@@ -6,6 +6,7 @@ export type ProductIdentity = {
   unit_id?: number;
   variant?: string;
   brand?: string;
+  service_type?: string;
   barcode?: string;
   active?: number | boolean;
 };
@@ -18,6 +19,7 @@ export function productIdentityKey(product: ProductIdentity) {
     normalizeProductText(product.family_name || product.name),
     normalizeProductText(product.variant),
     normalizeProductText(product.brand),
+    normalizeProductText(product.service_type),
   ]);
 }
 export function matchingProducts<T extends ProductIdentity>(

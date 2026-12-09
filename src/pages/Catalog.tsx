@@ -48,6 +48,12 @@ import {
 import type { Row } from "../../shared/types";
 import { displayDate } from "../../shared/display";
 import ProductFormFields from "../components/ProductFormFields";
+import MobileWallets from "../components/MobileWallets";
+import {
+  isMobileService,
+  isVariableMobileService,
+  mobileServiceAliases,
+} from "../../shared/mobile-services";
 import { categorySubtypeDefaults } from "../../shared/subtypes";
 import { categoryBrandDefaults } from "../../shared/brands";
 import { isChickenCategory } from "../../shared/chicken";
@@ -57,6 +63,7 @@ export function Products() {
   const { data, error, loading } = useData("catalog");
   const supplierState = useData<Row[]>("suppliers");
   const [addSupplier, setAddSupplier] = useState(false);
+  const [mobileBalances, setMobileBalances] = useState(false);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const [family, setFamily] = useState("");
@@ -117,7 +124,7 @@ export function Products() {
         (inactive || p.active) &&
         (!category || p.category_id === Number(category)) &&
         (!family || p.family_id === Number(family)) &&
-        `${p.name} ${p.barcode} ${p.brand} ${p.family_name || ""} ${p.variant || ""}`
+        `${p.name} ${p.barcode} ${p.brand} ${p.family_name || ""} ${p.variant || ""} ${mobileServiceAliases(p)}`
           .toLowerCase()
           .includes(search.toLowerCase()),
     )
@@ -146,6 +153,9 @@ export function Products() {
               >
                 <Package size={16} />
                 Receive stock
+              </button>
+              <button className="btn" onClick={() => setMobileBalances(true)}>
+                <Wallet size={16} /> Mobile balances
               </button>
               <button
                 className="btn"
@@ -320,29 +330,51 @@ export function Products() {
                   label: "Selling price",
                   render: (p) => (
                     <strong className="products-price">
-                      {money(p.selling_price)}
+                      {isVariableMobileService(p)
+                        ? "Amount entered at POS"
+                        : money(p.selling_price)}
+                      {p.packet_size >= 2 && (
+                        <small>
+                          {" "}
+                          / piece · {money(p.packet_price)} / packet (
+                          {p.packet_size})
+                        </small>
+                      )}
                     </strong>
                   ),
                 },
                 {
                   key: "stock",
                   label: "Stock",
-                  render: (p) => (
-                    <span className="products-stock">
-                      <span>
-                        <b>{qty(p.sellable_stock)}</b> {p.unit}
+                  render: (p) =>
+                    isMobileService(p) ? (
+                      <span className="products-stock">
+                        Money stock:{" "}
+                        <b>
+                          {money(
+                            data?.mobile_wallets.find(
+                              (w: Row) => w.id === p.mobile_wallet_id,
+                            )?.balance || 0,
+                          )}
+                        </b>
                       </span>
-                      {p.next_expiry && (
-                        <small
-                          className={
-                            p.next_expiry < day() ? "danger-text" : "muted"
-                          }
-                        >
-                          Next expiry: {displayDate(p.next_expiry, preferences)}
-                        </small>
-                      )}
-                    </span>
-                  ),
+                    ) : (
+                      <span className="products-stock">
+                        <span>
+                          <b>{qty(p.sellable_stock)}</b> {p.unit}
+                        </span>
+                        {p.next_expiry && (
+                          <small
+                            className={
+                              p.next_expiry < day() ? "danger-text" : "muted"
+                            }
+                          >
+                            Next expiry:{" "}
+                            {displayDate(p.next_expiry, preferences)}
+                          </small>
+                        )}
+                      </span>
+                    ),
                 },
                 {
                   key: "status",
@@ -352,16 +384,20 @@ export function Products() {
                       tone={
                         !p.active
                           ? "neutral"
-                          : p.sellable_stock <= p.min_stock
-                            ? "amber"
-                            : "green"
+                          : isMobileService(p)
+                            ? "green"
+                            : p.sellable_stock <= p.min_stock
+                              ? "amber"
+                              : "green"
                       }
                     >
                       {!p.active
                         ? "Inactive"
-                        : p.sellable_stock <= p.min_stock
-                          ? "Low stock"
-                          : "In stock"}
+                        : isMobileService(p)
+                          ? "Service"
+                          : p.sellable_stock <= p.min_stock
+                            ? "Low stock"
+                            : "In stock"}
                     </Badge>
                   ),
                 },
@@ -380,6 +416,7 @@ export function Products() {
                       <button
                         className="icon-btn"
                         title="Print barcode labels"
+                        disabled={isMobileService(p)}
                         onClick={() => setLabel(p)}
                       >
                         <Barcode size={20} />
@@ -395,6 +432,10 @@ export function Products() {
                               category_id: p.category_id,
                               brand: p.brand,
                               unit_id: p.unit_id,
+                              service_type: p.service_type,
+                              mobile_wallet_id: p.mobile_wallet_id,
+                              service_debit: p.service_debit,
+                              service_variable_price: p.service_variable_price,
                               expiry_tracking: !!p.expiry_tracking,
                               adding_variant: true,
                               opening_request_id: crypto.randomUUID(),
@@ -473,6 +514,26 @@ export function Products() {
                 unit_id: Number(f.get("unit_id")),
                 purchase_price: paisa(f.get("purchase_price")),
                 selling_price: paisa(f.get("selling_price")),
+                service_type: String(f.get("service_type") || ""),
+                mobile_wallet_id: f.get("mobile_wallet_id")
+                  ? Number(f.get("mobile_wallet_id"))
+                  : null,
+                service_debit: paisa(f.get("service_debit")),
+                service_variable_price:
+                  f.get("service_variable_price") === "true",
+                ...(f.has("mobile_balance")
+                  ? {
+                      mobile_balance: paisa(f.get("mobile_balance")),
+                      mobile_balance_expected: Number(
+                        f.get("mobile_balance_expected") || 0,
+                      ),
+                      mobile_balance_request_id: String(
+                        f.get("mobile_balance_request_id") || "",
+                      ),
+                    }
+                  : {}),
+                packet_size: Number(f.get("packet_size") || 0),
+                packet_price: paisa(f.get("packet_price")),
                 min_stock: scaled(f.get("min_stock")),
                 expiry_tracking: chickenProduct
                   ? !!edit.id && !!edit.expiry_tracking
@@ -577,6 +638,9 @@ export function Products() {
             </div>
           </Form>
         </Modal>
+      )}
+      {mobileBalances && (
+        <MobileWallets onClose={() => setMobileBalances(false)} />
       )}
       {label && (
         <Modal

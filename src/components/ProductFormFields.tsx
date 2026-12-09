@@ -10,6 +10,12 @@ import {
 } from "lucide-react";
 import { isScanTerminator } from "../../shared/devices";
 import { isChickenCategory } from "../../shared/chicken";
+import { isDiaperProduct } from "../../shared/diapers";
+import {
+  isMobileService,
+  isMobileServiceCategory,
+} from "../../shared/mobile-services";
+import MobileServiceProductFields from "./MobileServiceProductFields";
 import {
   sellingRecommendation,
   quantityStep,
@@ -45,7 +51,24 @@ const unique = (
     ).values(),
   );
 
-export default function ProductFormFields({
+export default function ProductFormFields(
+  props: Parameters<typeof StockedProductFormFields>[0],
+) {
+  const category = props.data.categories.find(
+    (c: Row) => c.id === Number(props.edit.category_id),
+  );
+  if (isMobileServiceCategory(category?.name) || isMobileService(props.edit))
+    return (
+      <MobileServiceProductFields
+        data={props.data}
+        edit={props.edit}
+        onChange={props.onChange}
+      />
+    );
+  return <StockedProductFormFields {...props} />;
+}
+
+function StockedProductFormFields({
   data,
   edit,
   onChange,
@@ -159,6 +182,7 @@ export default function ProductFormFields({
     if (input.name === "purchase_price") setPurchasePrice(input.value);
   }
   const productName = edit.family_name || edit.name || "";
+  const diaperProduct = isDiaperProduct(category?.name || "", productName);
   const existingItem = !edit.id
     ? findMatchingProduct<Row>(data.products, { ...edit, name: productName })
     : undefined;
@@ -191,6 +215,10 @@ export default function ProductFormFields({
   const selectedUnit = data.units.find(
     (u: Row) => u.id === Number(edit.unit_id),
   )?.name;
+  const priceBasis =
+    selectedUnit === "Piece" && (diaperProduct || Number(edit.packet_size) >= 2)
+      ? "individual piece"
+      : unitBasis(selectedUnit || "");
   const legacyChickenUnit =
     chickenCategory &&
     !!edit.id &&
@@ -348,7 +376,7 @@ export default function ProductFormFields({
     <label className="field">
       <span>
         {chickenOpening ? "Chicken weight" : "Quantity"}{" "}
-        {selectedUnit ? `(${unitBasis(selectedUnit)})` : ""} <b>*</b>
+        {selectedUnit ? `(${priceBasis})` : ""} <b>*</b>
       </span>
       <input
         name="quantity"
@@ -367,7 +395,9 @@ export default function ProductFormFields({
           : "Select a selling unit for this quantity."}{" "}
         {saleMode === "loose"
           ? "Decimals are allowed for weighed or liquid stock."
-          : "Enter the number of whole packs or items."}{" "}
+          : Number(edit.packet_size) >= 2 && selectedUnit === "Piece"
+            ? `Enter total individual pieces. For example, 5 packets of ${edit.packet_size} contain ${5 * Number(edit.packet_size)} pieces. Purchase and selling prices below are per piece.`
+            : "Enter the number of whole packs or items."}{" "}
         Enter 0 to add stock later.
       </small>
     </label>
@@ -505,7 +535,11 @@ export default function ProductFormFields({
                 >
                   <option value="">Select category</option>
                   {data.categories
-                    .filter((c: Row) => c.active || c.id === edit.category_id)
+                    .filter(
+                      (c: Row) =>
+                        (c.active || c.id === edit.category_id) &&
+                        (!receiptDraft || !isMobileServiceCategory(c.name)),
+                    )
                     .map((c: Row) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
@@ -786,7 +820,7 @@ export default function ProductFormFields({
               {productName.trim() || category?.name || "this product"}:{" "}
               {recommendation.unit}.{" "}
               {selectedUnit && selectedUnit !== recommendation.unit
-                ? `Currently priced and stocked per ${unitBasis(selectedUnit)}.`
+                ? `Currently priced and stocked per ${priceBasis}.`
                 : recommendation.guidance}{" "}
               {!chickenCategory &&
                 "Choose a different selling mode or unit when needed."}
@@ -932,9 +966,10 @@ export default function ProductFormFields({
                   {data.units
                     .filter(
                       (u: Row) =>
-                        !chickenCategory ||
-                        u.name === "Kilogram" ||
-                        (legacyChickenUnit && u.id === edit.unit_id),
+                        u.name !== "Service" &&
+                        (!chickenCategory ||
+                          u.name === "Kilogram" ||
+                          (legacyChickenUnit && u.id === edit.unit_id)),
                     )
                     .map((u: Row) => (
                       <option key={u.id} value={u.id}>
@@ -948,6 +983,8 @@ export default function ProductFormFields({
                 <small>
                   {legacyChickenUnit ? (
                     "Historical stock retains its original unit. Create a new Chicken product in kilograms; existing quantities cannot be converted here."
+                  ) : diaperProduct && selectedUnit === "Piece" ? (
+                    "Stock and prices are per individual diaper. Configure the packet count and price below to sell packets too."
                   ) : chickenCategory ? (
                     "Fixed to kg. Enter the actual weight; decimal kilograms are supported."
                   ) : (
@@ -961,6 +998,61 @@ export default function ProductFormFields({
                 </small>
               </label>
             </div>
+            {selectedUnit === "Piece" && (
+              <div className="form-grid">
+                <label className="field">
+                  <span>
+                    {diaperProduct
+                      ? "Diapers per packet"
+                      : "Pieces per packet (optional)"}
+                  </span>
+                  <input
+                    name="packet_size"
+                    type="number"
+                    min="2"
+                    max="10000"
+                    step="1"
+                    placeholder="Example: 40"
+                    value={edit.packet_size || ""}
+                    onChange={(event) =>
+                      patch({
+                        packet_size:
+                          event.target.value === ""
+                            ? 0
+                            : Number(event.target.value),
+                      })
+                    }
+                  />
+                  <small>
+                    Enter the count printed on the packet. Leave empty to sell
+                    individual pieces only.
+                  </small>
+                </label>
+                <label className="field">
+                  <span>Packet selling price (PKR)</span>
+                  <input
+                    name="packet_price"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    required={Number(edit.packet_size) >= 2}
+                    disabled={!Number(edit.packet_size)}
+                    value={(edit.packet_price || 0) / 100}
+                    onChange={(event) =>
+                      patch({
+                        packet_price: Math.round(
+                          Number(event.target.value) * 100,
+                        ),
+                      })
+                    }
+                  />
+                  <small>
+                    POS offers Individual or Packet. Both use the same stock of
+                    pieces.
+                  </small>
+                </label>
+              </div>
+            )}
           </section>
 
           {!chickenCategory && (
@@ -1055,7 +1147,7 @@ export default function ProductFormFields({
                   {chickenOpening
                     ? "Enter total chicken purchase cost and weight in kg. Cost per kg is calculated automatically."
                     : selectedUnit
-                      ? `Enter purchase cost and selling price per ${unitBasis(selectedUnit)}.`
+                      ? `Enter purchase cost and selling price per ${priceBasis}.`
                       : "Choose the selling unit before entering prices and quantity."}
                 </p>
               </div>
@@ -1148,7 +1240,7 @@ export default function ProductFormFields({
                   value={(edit.purchase_price || 0) / 100}
                   help={
                     selectedUnit
-                      ? `Cost per ${unitBasis(selectedUnit)}; ${stockSource === "purchase" && !edit.id ? "used on the supplier purchase bill" : "used to value opening stock"}.`
+                      ? `Cost per ${priceBasis}; ${stockSource === "purchase" && !edit.id ? "used on the supplier purchase bill" : "used to value opening stock"}.`
                       : "Cost per selling unit; used to value opening stock."
                   }
                 />
@@ -1172,7 +1264,7 @@ export default function ProductFormFields({
                   {existingItem
                     ? "Uses the existing item's selling price. Change it through Edit product."
                     : selectedUnit
-                      ? `Price per ${unitBasis(selectedUnit)}. Quantity × this rate calculates the bill.`
+                      ? `Price per ${priceBasis}. Quantity × this rate calculates the bill.`
                       : "Price per selling unit."}
                 </small>
               </label>
@@ -1303,7 +1395,7 @@ export default function ProductFormFields({
           <dl className="product-summary-facts">
             <div>
               <dt>Price basis</dt>
-              <dd>Per {unitBasis(selectedUnit || "")}</dd>
+              <dd>Per {priceBasis}</dd>
             </div>
             {!chickenCategory && (
               <div>

@@ -641,19 +641,6 @@
   border-radius: 16px;
   box-shadow: 0 3px 8px #70103605;
 }
-.dashboard-redesign .setup-banner {
-  flex-wrap: wrap;
-  border-color: #efd3e0;
-  border-radius: 16px;
-  background: #fcedf4;
-}
-.dashboard-redesign .setup-banner > div:nth-child(2) {
-  flex: 1 1 260px;
-}
-.dashboard-redesign .setup-banner p {
-  max-width: 650px;
-  color: #87586d;
-}
 .workspace-redesign button:focus-visible {
   outline: 3px solid #de8ead;
   outline-offset: 3px;

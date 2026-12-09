@@ -3,6 +3,7 @@ import { z } from "zod";
 import * as V from "../shared/validation";
 import type { Row } from "../shared/types";
 import type { StoreService } from "./service";
+import { assertUnchangedRetry } from "./request-retry";
 
 const today = () => {
   const d = new Date();
@@ -176,10 +177,18 @@ export function recordKhataEntry(s: StoreService, payload: unknown) {
   const p = V.khataEntry.parse(payload);
   return s.db.transaction(() => {
     const existing = s.one(
-      "SELECT id FROM customer_credit_entries WHERE request_id=?",
+      "SELECT * FROM customer_credit_entries WHERE request_id=?",
       p.request_id,
     );
-    if (existing) return existing.id;
+    if (existing) {
+      assertUnchangedRetry(existing, p, [
+        "customer_id",
+        "amount",
+        "date",
+        "description",
+      ]);
+      return existing.id;
+    }
     customer(s, p.customer_id);
     if (p.date > today())
       throw new Error("Udhar date cannot be in the future.");
@@ -248,10 +257,19 @@ export function collectKhata(s: StoreService, payload: unknown) {
   const p = V.khataCollection.parse(payload);
   return s.db.transaction(() => {
     const existing = s.one(
-      "SELECT id FROM khata_collections WHERE request_id=?",
+      "SELECT * FROM khata_collections WHERE request_id=?",
       p.request_id,
     );
-    if (existing) return existing.id;
+    if (existing) {
+      assertUnchangedRetry(existing, p, [
+        "customer_id",
+        "amount",
+        "date",
+        "payment_method",
+        "note",
+      ]);
+      return existing.id;
+    }
     const party = customer(s, p.customer_id);
     s.method(p.payment_method);
     if (p.date > today())

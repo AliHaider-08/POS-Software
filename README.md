@@ -6,6 +6,18 @@ An offline Windows desktop application built with Electron, React, TypeScript, T
 
 ## Run the application
 
+Release 1.6.3 fixes the desktop permissions for Mobile balances, rejects changed loan/khata retries, and checks database integrity and record references on startup. The installer preserves existing store records and contains no demo database. See [the fixes and verification details](docs/RELEASE-1.6.3.md).
+
+Release 1.6.2 removes the first-product/receive-stock reminder banner from the Dashboard. The remaining dashboard cards and workflows retain their behavior.
+
+Release 1.6.1 simplifies Mobile Services to **Category → Easy Load / Direct Payment → Total Balance / Money Stock** in Add Product. The balance is created directly from that form and shared by both services; a second service does not add it twice. At POS, search for the service, enter an amount and add it to the bill. Both service types can use variable amounts, while existing fixed packages retain their configured prices. Phone/reference details are optional. See [the simplified mobile stock release notes](docs/RELEASE-1.6.1.md).
+
+Release 1.6.0 adds Mobile Services products and provider balance tracking. Easyload and direct packages are added to ordinary POS bills, with the customer number and provider reference retained on invoices. Completing a sale deducts the provider balance once; held or cancelled bills do not. Actual service delivery continues through the merchant's usual provider app or phone. See [Mobile Services setup and billing](docs/MOBILE-SERVICES.md).
+
+Release 1.5.9 adds **Baby Care / Diapers**, sizes 1–6, separate brands, and individual-piece or packet sales from shared stock. Set the packet count and packet price while keeping stock and purchase costs per individual diaper. Held bills, receipts, returns and reports retain the correct quantities. Existing stores upgrade without resetting their accounts or records. See [the diaper and packet release notes](docs/RELEASE-1.5.9.md).
+
+Release 1.5.8 is the clean client build. On a new client computer, first launch requires registering the business and creating its owner account, followed by sign-in. No products, stock, customers, suppliers, sales, purchases or existing owner account are included in the installer. Packaging explicitly excludes database, backup, environment and signing-key files. Upgrading an existing installation preserves its saved store and account; it does not reset that computer. See [the client release notes](docs/RELEASE-1.5.8.md).
+
 Release 1.5.7 keeps repeat deliveries in the existing product instead of creating duplicate POS cards. Matching uses the product name, category, selling unit, size, brand and barcode. The existing selling price is retained, while each delivery keeps its own cost and stock batch. Database version 17 combines unambiguous existing duplicates without barcodes or subtypes, preserving stock, invoices, payments and sale returns. A recovery snapshot is saved before upgrading. Registration now returns to Sign in, and newly added items remain visible with their selected category's products.
 
 Release 1.5.6 adds optional encrypted backup files (`.posbak`), configurable retention and single-use owner recovery codes. In **Backup & Restore → Backup protection**, verify your administrator password to select encryption and keep all backups or the latest 30, 90 or 365 tracked copies. Save the separate backup passphrase securely; it is required to validate or restore encrypted files. In **Settings → Owner recovery**, generate an offline code for use through **Forgot owner password?** on the sign-in screen. Database version 16 preserves existing store records and creates a recovery snapshot before upgrading.

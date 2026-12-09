@@ -205,7 +205,7 @@ export default function App() {
                   <Store size={45} strokeWidth={2.3} aria-hidden="true" />
                 </span>
                 <h2>
-                  {initialized ? "Welcome back" : "Let’s set up your store"}
+                  {initialized ? "Welcome back" : "Create your owner account"}
                 </h2>
                 <p>
                   {initialized

@@ -539,7 +539,7 @@ async function systemAction(action: string, payload: unknown) {
         error: backupWarning(settings, versions, error),
         versions,
         drive,
-        integrity: store.db.pragma("quick_check", { simple: true }),
+        integrity: store.db.pragma("integrity_check(1)", { simple: true }),
         database: databasePath,
       };
     }
@@ -1038,9 +1038,7 @@ else {
                   ? "That barcode, username, or name is already registered."
                   : message.includes("FOREIGN KEY constraint")
                     ? "This record is referenced by another record."
-                    : message.includes("one_open_register")
-                      ? "The cash register is already open."
-                      : message,
+                    : message,
             };
           }
         },

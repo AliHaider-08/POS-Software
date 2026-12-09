@@ -1,5 +1,7 @@
 // Starting suggestions only. Names, sizes and selling units remain editable.
 import { getCleaningProductSuggestions, getCleaningProfile } from "./cleaning";
+import { diaperSizes, isDiaperProduct } from "./diapers";
+import { isMobileServiceCategory } from "./mobile-services";
 import {
   getHouseholdProductSuggestions,
   getHouseholdProfile,
@@ -51,6 +53,9 @@ function categoryProfile(name: string): CategoryProfile | undefined {
 }
 
 export function getCategoryProductSuggestions(categoryName: string): string[] {
+  if (isMobileServiceCategory(categoryName))
+    return ["Easy Load", "Direct Payment"];
+  if (isDiaperProduct(categoryName)) return ["Diapers", "Diaper pants"];
   switch (categoryProfile(categoryName)) {
     case "stationery":
       return [
@@ -156,6 +161,8 @@ export function getCategoryProductSuggestions(categoryName: string): string[] {
 }
 
 export function categorySubtypeDefaults(name: string): string[] {
+  if (isMobileServiceCategory(name)) return ["Easy Load", "Direct Payment"];
+  if (isDiaperProduct(name)) return [...diaperSizes];
   switch (categoryProfile(name)) {
     case "stationery":
       return [
@@ -305,6 +312,7 @@ export function getProductSizeSuggestions(
   const category = categoryProfile(categoryName);
   const product = productName.trim().toLowerCase();
   if (!product) return categorySubtypeDefaults(categoryName);
+  if (isDiaperProduct(categoryName, productName)) return [...diaperSizes];
   const household = getHouseholdProfile(categoryName, productName);
   if (household) return [...household.sizes];
   const cleaning = getCleaningProfile(categoryName, productName);

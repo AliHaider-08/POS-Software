@@ -81,12 +81,21 @@ export function validateBackup(filename: string) {
       throw new Error("Backup version is not supported.");
     const expected = openDatabase(":memory:");
     try {
+      if (migration.version < 18)
+        expected.exec(`DROP INDEX idx_products_family_variant;
+          CREATE UNIQUE INDEX IF NOT EXISTS idx_products_family_variant
+          ON products(family_id,variant COLLATE NOCASE) WHERE family_id IS NOT NULL;`);
       const tables = expected
         .prepare(
           "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
         )
         .all() as Row[];
       for (const { name } of tables) {
+        if (
+          migration.version < 19 &&
+          ["mobile_wallets", "mobile_wallet_movements"].includes(name)
+        )
+          continue;
         if (migration.version < 17 && name === "product_aliases") continue;
         if (
           migration.version < 16 &&
@@ -142,6 +151,44 @@ export function validateBackup(filename: string) {
           expected.pragma(`table_info(${name})`) as Row[]
         ).filter(
           (column) =>
+            !(
+              migration.version < 20 &&
+              name === "products" &&
+              column.name === "service_variable_price"
+            ) &&
+            !(
+              migration.version < 19 &&
+              ((name === "products" &&
+                ["service_type", "mobile_wallet_id", "service_debit"].includes(
+                  column.name,
+                )) ||
+                (name === "sale_items" &&
+                  [
+                    "service_type",
+                    "mobile_wallet_id",
+                    "service_phone",
+                    "service_value",
+                    "service_reference",
+                  ].includes(column.name)) ||
+                (name === "held_sale_items" &&
+                  [
+                    "line_id",
+                    "service_type",
+                    "service_wallet_id",
+                    "service_phone",
+                    "service_value",
+                    "service_reference",
+                  ].includes(column.name)))
+            ) &&
+            !(
+              migration.version < 18 &&
+              ((name === "products" &&
+                ["packet_size", "packet_price"].includes(column.name)) ||
+                (name === "sale_items" &&
+                  ["units_per_sale", "unit_name"].includes(column.name)) ||
+                (name === "held_sale_items" &&
+                  ["sale_unit", "packet_size"].includes(column.name)))
+            ) &&
             !(
               migration.version < 15 &&
               name === "purchase_items" &&
@@ -257,6 +304,25 @@ export function validateBackup(filename: string) {
         const actualUnique = (db.pragma(`index_list(${name})`) as Row[])
           .filter((i) => i.unique)
           .map((i) => uniqueSignature(db, i));
+        if (
+          migration.version >= 8 &&
+          migration.version < 19 &&
+          name === "held_sale_items" &&
+          !actualUnique.includes(
+            JSON.stringify({
+              partial: 0,
+              definition: null,
+              columns: [
+                ["held_sale_id", "BINARY"],
+                ["product_id", "BINARY"],
+                ...(migration.version >= 18 ? [["sale_unit", "BINARY"]] : []),
+              ],
+            }),
+          )
+        )
+          throw new Error(
+            "Backup unique constraints are missing: held_sale_items.",
+          );
         for (const index of (
           expected.pragma(`index_list(${name})`) as Row[]
         ).filter((i) => i.unique)) {
@@ -1080,7 +1146,7 @@ export function receiptHTML(sale: Row) {
   <div><dt>Customer</dt><dd>${e(sale.customer || "Walk-in customer")}</dd></div>
 </dl>
 <table aria-label="Purchased products"><thead><tr><th>Product</th><th>Amount</th></tr></thead><tbody>
-${sale.items.map((i: Row) => `<tr><td><span class="item-name">${e(i.product_name)}</span><span class="item-detail">${i.quantity / 1000}${i.unit ? ` ${e(i.unit === "Kilogram" ? "kg" : i.unit)}` : ""} &times; ${m(i.unit_price)}${i.discount ? `<br>Discount ${m(i.discount)}` : ""}</span></td><td class="amount">${m(i.total)}</td></tr>`).join("\n")}
+${sale.items.map((i: Row) => `<tr><td><span class="item-name">${e(i.product_name)}</span>${i.service_type ? `<span class="item-detail">Service amount ${m(i.service_value)}${i.service_phone ? ` · Mobile: ${e(i.service_phone)}` : ""}${i.service_reference ? `<br>Reference: ${e(i.service_reference)}` : ""}</span>` : ""}<span class="item-detail">${i.quantity / 1000}${i.unit ? ` ${e(i.unit === "Kilogram" ? "kg" : i.unit)}` : ""} &times; ${m(i.unit_price)}${i.discount ? `<br>Discount ${m(i.discount)}` : ""}</span></td><td class="amount">${m(i.total)}</td></tr>`).join("\n")}
 </tbody></table>
 <section class="settlement" aria-label="Payment summary">
   <div class="totals">

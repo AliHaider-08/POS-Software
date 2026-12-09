@@ -12,7 +12,6 @@ import {
   ReceiptText,
   Clock3,
   ChevronRight,
-  ShoppingBasket,
   ChartNoAxesCombined,
   Bell,
   ArrowRight,
@@ -135,40 +134,6 @@ export default function Dashboard() {
                 onClose={() => setFinanceOpen(false)}
               />
             </div>
-            {!d.stocked_products && (
-              <div className="setup-banner">
-                <div className="setup-icon">
-                  <ShoppingBasket size={27} />
-                </div>
-                <div>
-                  <h3>
-                    {!d.products
-                      ? "Your store is ready for its first product"
-                      : "Receive stock before your next sale"}
-                  </h3>
-                  <p>
-                    Start in Purchases → New purchase. Select or add the
-                    supplier and save the bill, then open it and select Add to
-                    inventory. Receive stock is also available for goods being
-                    purchased and received together.
-                  </p>
-                </div>
-                <button
-                  className="btn primary"
-                  onClick={() => navigate("Purchases")}
-                >
-                  New purchase
-                  <Plus size={17} />
-                </button>
-                <button
-                  className="btn"
-                  onClick={() => navigate("Inventory & Expiry")}
-                >
-                  Receive stock
-                  <Plus size={17} />
-                </button>
-              </div>
-            )}
             <div className="dashboard-main-grid">
               <Section
                 title="Sales overview"
