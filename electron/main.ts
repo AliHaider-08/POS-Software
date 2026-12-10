@@ -21,6 +21,8 @@ import { z, ZodError } from "zod";
 import bwipjs from "bwip-js/node";
 import { openDatabase } from "./database";
 import { StoreService } from "./service";
+import { accountStatement, accountStatementRequest } from "./account-statement";
+import { saveAccountStatementPDF } from "./account-pdf";
 import {
   configureBackup,
   configureDriveBackup,
@@ -350,7 +352,7 @@ async function systemAction(action: string, payload: unknown) {
       const m = (v: number) => `PKR ${(v / 100).toFixed(2)}`;
       const settings = store.settings();
       await printHTML(
-        `<html><head><style>body{font:13px 'Segoe UI';margin:35px;color:#343034}h1{color:#702638}table{border-collapse:collapse;width:100%;margin:30px 0}td,th{border-bottom:1px solid #eee;padding:12px;text-align:left}</style></head><body><h1>${e(settings.business_name)}</h1><p>${e(settings.address)} ${e(settings.phone)}</p><h2>Purchase invoice ${e(invoice.invoice)}</h2><p>Supplier: ${e(invoice.supplier)} · Date: ${e(invoice.date)}</p><p>Supplier reference: ${e(invoice.reference)}</p><table><thead><tr><th>Product</th><th>Batch</th><th>Expiry</th><th>Quantity</th><th>Unit cost</th><th>Total</th></tr></thead><tbody>${invoice.items.map((i: Row) => `<tr><td>${e(i.product)}</td><td>${e(i.batch_number)}</td><td>${e(i.expiry_date)}</td><td>${i.quantity / 1000}</td><td>${m(i.unit_cost)}</td><td>${m(i.total)}</td></tr>`).join("")}</tbody></table><p>Total: <b>${m(invoice.total)}</b></p><p>Paid (${e(invoice.payment_method)}): ${m(invoice.paid)}</p><p>Credit on invoice: ${m(invoice.total - invoice.paid)}</p></body></html>`,
+        `<html><head><style>body{font:13px 'Segoe UI';margin:35px;color:#343034}h1{color:#702638}table{border-collapse:collapse;width:100%;margin:30px 0}td,th{border-bottom:1px solid #eee;padding:12px;text-align:left}</style></head><body><h1>${e(settings.business_name)}</h1><p>${e(settings.address)} ${e(settings.phone)}</p><h2>Purchase invoice ${e(invoice.invoice)}</h2><p>Supplier: ${e(invoice.supplier)} · Date: ${e(invoice.date)}</p><p>Supplier reference: ${e(invoice.reference)}</p><table><thead><tr><th>Product</th><th>Batch</th><th>Expiry</th><th>Quantity</th><th>Unit cost</th><th>Total</th></tr></thead><tbody>${invoice.items.map((i: Row) => `<tr><td>${e(i.product)}</td><td>${e(i.batch_number)}</td><td>${e(i.expiry_date)}</td><td>${i.service_value ? `${m(i.service_value)} load` : i.quantity / 1000}</td><td>${m(i.unit_cost)}</td><td>${m(i.total)}</td></tr>`).join("")}</tbody></table><p>Total: <b>${m(invoice.total)}</b></p><p>Paid (${e(invoice.payment_method)}): ${m(invoice.paid)}</p><p>Credit on invoice: ${m(invoice.total - invoice.paid)}</p></body></html>`,
       );
       store.audit("purchase_printed", { id: p });
       return;
@@ -403,80 +405,20 @@ async function systemAction(action: string, payload: unknown) {
       return saved.filePath;
     }
     case "party.export": {
-      const p = z
-        .object({ kind: z.enum(["customer", "supplier"]), id: V.id })
-        .parse(payload);
-      const ledger = store.dispatch("party.ledger", p);
-      if (!ledger.party) throw new Error("Contact not found.");
-      let balance = ledger.party.opening_balance;
-      const events: Row[] = [
-        ...(ledger.manual_entries || []).map((entry: Row) => ({
-          date: entry.date,
-          reference: `KH-${entry.id}`,
-          type: "Past udhar",
-          debit: entry.amount,
-          credit: 0,
-          order: 1,
-        })),
-        ...ledger.transactions.map((t: Row) => ({
-          date: t.created_at,
-          reference: t.invoice,
-          type: p.kind === "customer" ? "Sale" : "Purchase",
-          debit: t.total,
-          credit: 0,
-          order: 1,
-        })),
-        ...ledger.payments
-          .filter((payment: Row) => payment.kind !== "refund")
-          .map((payment: Row) => ({
-            date: payment.date || payment.created_at,
-            reference: payment.note || payment.payment_method,
-            type: "Payment",
-            debit: 0,
-            credit: payment.amount,
-            order: 2,
-          })),
-        ...ledger.returns.map((r: Row) => ({
-          date: r.created_at,
-          reference: r.invoice,
-          type: "Credit adjustment (return)",
-          debit: 0,
-          credit: r.credit_refund,
-          order: 3,
-        })),
-      ].sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order);
-      const rows: Row[] = [
-        {
-          date: "Opening",
-          reference: "",
-          type: "Opening balance",
-          debit: balance,
-          credit: 0,
-          balance,
-        },
-      ];
-      for (const event of events) {
-        balance += event.debit - event.credit;
-        rows.push({
-          date: event.date,
-          reference: event.reference,
-          type: event.type,
-          debit: event.debit,
-          credit: event.credit,
-          balance,
-        });
-      }
+      const p = accountStatementRequest.parse(payload);
+      const statement = accountStatement(store, p);
       const saved = await dialog.showSaveDialog(mainWindow, {
-        defaultPath: join(root, "exports", `${p.kind}-${p.id}-statement.pdf`),
+        title: "Save full khata PDF",
+        defaultPath: join(root, "exports", `${p.kind}-${p.id}-full-khata.pdf`),
         filters: [{ name: "PDF statement", extensions: ["pdf"] }],
       });
-      if (saved.canceled) return null;
-      await pdfReport(
-        saved.filePath!,
-        `${ledger.party.name} · ${p.kind} statement`,
-        rows,
-        store.settings(),
-      );
+      if (saved.canceled || !saved.filePath) return null;
+      await saveAccountStatementPDF(saved.filePath, statement);
+      store.audit("full_account_pdf_exported", {
+        ...p,
+        bills: statement.bills.length,
+        balance: statement.totals.balance,
+      });
       return saved.filePath;
     }
     case "backup.status": {
@@ -1033,7 +975,7 @@ else {
             return {
               ok: false,
               error: message.includes("one_open_register")
-                ? "The cash register is already open."
+                ? "Cash tracking is busy. Please retry."
                 : message.includes("UNIQUE constraint")
                   ? "That barcode, username, or name is already registered."
                   : message.includes("FOREIGN KEY constraint")

@@ -15,9 +15,14 @@ export default function MobileWallets({ onClose }: { onClose: () => void }) {
   const { data, error, loading } = useData<Row>("mobile.wallets");
   const [editing, setEditing] = useState<"new" | number | null>(null);
   const [requestId, setRequestId] = useState(crypto.randomUUID());
+  const [purchasePrice, setPurchasePrice] = useState("");
+  const [sellingPrice, setSellingPrice] = useState("");
+  const received = paisa(sellingPrice);
   const wallet = data?.wallets.find((w: Row) => w.id === editing);
   function begin(value: "new" | number) {
     setRequestId(crypto.randomUUID());
+    setPurchasePrice("");
+    setSellingPrice("");
     setEditing(value);
   }
   return (
@@ -51,7 +56,12 @@ export default function MobileWallets({ onClose }: { onClose: () => void }) {
               submit={
                 editing === "new"
                   ? "Create provider balance"
-                  : "Add existing balance"
+                  : "Record load purchase"
+              }
+              submitDisabled={
+                !Number.isSafeInteger(received) ||
+                received < (editing === "new" ? 0 : 1) ||
+                received + (wallet?.balance || 0) > 100_000_000_000
               }
               onCancel={() => setEditing(null)}
               onSubmit={async (f) => {
@@ -63,10 +73,8 @@ export default function MobileWallets({ onClose }: { onClose: () => void }) {
                     ...(editing === "new"
                       ? { provider: String(f.get("provider") || "") }
                       : { wallet_id: editing }),
-                    amount: paisa(f.get("amount")),
-                    ...(String(f.get("actual_cost") || "").trim()
-                      ? { actual_cost: paisa(f.get("actual_cost")) }
-                      : {}),
+                    amount: received,
+                    actual_cost: paisa(purchasePrice),
                     note: String(f.get("note") || ""),
                     request_id: requestId,
                   },
@@ -95,35 +103,35 @@ export default function MobileWallets({ onClose }: { onClose: () => void }) {
                   </p>
                 )}
                 <label className="field">
-                  <span>
-                    {editing === "new"
-                      ? "Opening balance already owned (PKR)"
-                      : "Additional balance already received (PKR)"}{" "}
-                    <b>*</b>
-                  </span>
+                  <span>Purchase price (PKR)</span>
                   <input
-                    name="amount"
                     type="number"
                     step="0.01"
-                    min={editing === "new" ? "0" : "0.01"}
-                    required
-                    defaultValue="0"
+                    min="0"
+                    max="1000000000"
+                    required={sellingPrice !== ""}
+                    value={purchasePrice}
+                    onChange={(event) => setPurchasePrice(event.target.value)}
                   />
                 </label>
                 <label className="field">
-                  <span>Actual cost paid for this balance (PKR, optional)</span>
+                  <span>Selling price (PKR)</span>
                   <input
-                    name="actual_cost"
                     type="number"
-                    min="0"
+                    min={purchasePrice !== "" ? "0.01" : "0"}
+                    max="1000000000"
                     step="0.01"
-                    placeholder="Leave empty if it equals the balance amount"
+                    required={purchasePrice !== ""}
+                    value={sellingPrice}
+                    onChange={(event) => setSellingPrice(event.target.value)}
                   />
-                  <small>
-                    Used to calculate service profit. Enter the actual amount
-                    paid if your provider gives a commission or discount.
-                  </small>
+                  <small>Total load value received from the company.</small>
                 </label>
+                <p className="span-2" aria-live="polite">
+                  Load received: <b>{money(received)}</b>
+                  {" · "}Balance after saving:{" "}
+                  <b>{money((wallet?.balance || 0) + received)}</b>
+                </p>
                 <label className="field span-2">
                   <span>Reference / note</span>
                   <input
@@ -154,6 +162,11 @@ export default function MobileWallets({ onClose }: { onClose: () => void }) {
                 render: (r: Row) => money(r.balance),
               },
               {
+                key: "cost_balance",
+                label: "Remaining purchase cost",
+                render: (r: Row) => money(r.cost_balance),
+              },
+              {
                 key: "actions",
                 label: "Actions",
                 render: (r: Row) => (
@@ -162,7 +175,7 @@ export default function MobileWallets({ onClose }: { onClose: () => void }) {
                     className="btn"
                     onClick={() => begin(r.id)}
                   >
-                    Add existing balance
+                    Record load purchase
                   </button>
                 ),
               },
@@ -181,7 +194,7 @@ export default function MobileWallets({ onClose }: { onClose: () => void }) {
                 render: (r: Row) =>
                   ({
                     opening: "Opening balance",
-                    topup: "Balance added",
+                    topup: "Load purchase",
                     sale: "Service sale",
                     refund: "Provider refund",
                     adjustment: "Total balance set from product",
@@ -189,8 +202,13 @@ export default function MobileWallets({ onClose }: { onClose: () => void }) {
               },
               {
                 key: "amount",
-                label: "Amount",
+                label: "Load balance change",
                 render: (r: Row) => money(r.amount),
+              },
+              {
+                key: "cost_change",
+                label: "Purchase cost change",
+                render: (r: Row) => money(r.cost_change),
               },
               { key: "note", label: "Reference / note" },
               { key: "reference", label: "Invoice" },

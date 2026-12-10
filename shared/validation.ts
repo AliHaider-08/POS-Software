@@ -86,6 +86,12 @@ export const product = z.object({
   mobile_balance: money.optional(),
   mobile_balance_expected: money.optional(),
   mobile_balance_request_id: z.string().uuid().optional(),
+  mobile_purchase: z
+    .union([
+      z.object({ purchase_price: money, selling_price: money }).strict(),
+      z.object({ purchase_price: money, bonus: money }).strict(),
+    ])
+    .optional(),
   packet_size: z
     .number()
     .int()
@@ -143,6 +149,7 @@ export const purchase = z.object({
         quantity,
         unit_cost: money,
         total_cost: money.optional(),
+        service_value: money.optional(),
         batch_number: z.string().trim().max(200).default(""),
         expiry_date: date.nullable(),
       }),
@@ -180,6 +187,7 @@ export const receivedPurchase = purchase
             quantity,
             unit_cost: money,
             total_cost: money.optional(),
+            service_value: money.optional(),
             batch_number: z.string().trim().max(200).default(""),
             expiry_date: date.nullable(),
           })

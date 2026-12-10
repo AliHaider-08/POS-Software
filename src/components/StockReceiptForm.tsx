@@ -133,6 +133,7 @@ export default function StockReceiptForm({
           onCancel={() => setDraft(null)}
           onSubmit={async (f) => {
             const quantity = scaled(f.get("quantity"));
+            const mobile = f.get("service_type") === "easyload";
             if (quantity <= 0)
               throw new Error(
                 "Enter a quantity greater than zero to receive stock.",
@@ -146,8 +147,24 @@ export default function StockReceiptForm({
                 ? ""
                 : String(f.get("barcode") || "").trim(),
               brand: draftChicken ? "" : String(f.get("brand") || ""),
-              purchase_price: paisa(f.get("purchase_price")),
-              selling_price: paisa(f.get("selling_price")),
+              purchase_price: paisa(
+                f.get(mobile ? "mobile_purchase_price" : "purchase_price"),
+              ),
+              selling_price: paisa(
+                f.get(
+                  mobile ? "mobile_purchase_selling_price" : "selling_price",
+                ),
+              ),
+              ...(mobile
+                ? {
+                    service_type: "easyload",
+                    service_variable_price: true,
+                    service_debit: 0,
+                    mobile_wallet_id: f.get("mobile_wallet_id")
+                      ? Number(f.get("mobile_wallet_id"))
+                      : null,
+                  }
+                : {}),
               packet_size: Number(f.get("packet_size") || 0),
               packet_price: paisa(f.get("packet_price")),
               min_stock: scaled(f.get("min_stock")),
@@ -155,10 +172,16 @@ export default function StockReceiptForm({
               description: String(f.get("description") || ""),
               active: f.has("active"),
             };
+            const matchedProduct = findMatchingProduct<Row>(
+              catalog.products,
+              product,
+            );
             const line = {
-              ...(existingItem ? { product_id: existingItem.id } : { product }),
+              ...(matchedProduct
+                ? { product_id: matchedProduct.id }
+                : { product }),
               name:
-                existingItem?.name ||
+                matchedProduct?.name ||
                 (product.variant
                   ? `${product.name} · ${product.variant}`
                   : product.name),
@@ -168,8 +191,10 @@ export default function StockReceiptForm({
                 (unit: Row) => unit.id === product.unit_id,
               )?.name,
               chicken: draftChicken,
+              mobile,
+              ...(mobile ? { service_value: product.selling_price } : {}),
               expiry_tracking:
-                !!existingItem?.expiry_tracking || product.expiry_tracking,
+                !!matchedProduct?.expiry_tracking || product.expiry_tracking,
               expiry_date: draftChicken
                 ? ""
                 : String(f.get("expiry_date") || ""),
@@ -230,6 +255,7 @@ export default function StockReceiptForm({
                   : { product_id: line.product_id }),
                 quantity: line.quantity,
                 unit_cost: line.unit_cost,
+                ...(line.mobile ? { service_value: line.service_value } : {}),
                 expiry_date: line.expiry_date || null,
                 ...(line.total_cost !== undefined
                   ? { total_cost: line.total_cost }
@@ -332,6 +358,10 @@ export default function StockReceiptForm({
                     expiry_tracking: product.expiry_tracking,
                     unit: product.unit,
                     chicken,
+                    mobile: isMobileService(product),
+                    ...(isMobileService(product)
+                      ? { service_value: product.selling_price || 0 }
+                      : {}),
                     ...(chicken ? { total_cost: 0 } : {}),
                   },
                 ]);
@@ -339,7 +369,7 @@ export default function StockReceiptForm({
             >
               <option value="">+ Select an existing product</option>
               {catalog.products
-                .filter((p: Row) => p.active && !isMobileService(p))
+                .filter((p: Row) => p.active)
                 .map((product: Row) => (
                   <option key={product.id} value={product.id}>
                     {product.name}
@@ -368,6 +398,9 @@ export default function StockReceiptForm({
                       <th>Product</th>
                       <th>Quantity</th>
                       <th>Purchase cost (PKR)</th>
+                      {lines.some((line) => line.mobile) && (
+                        <th>Selling price / load value (PKR)</th>
+                      )}
                       <th>Expiry date</th>
                       <th>Total</th>
                       <th>Actions</th>
@@ -386,27 +419,33 @@ export default function StockReceiptForm({
                               : "Existing product"}
                           </small>
                           <small className="purchase-unit">
-                            {line.chicken
-                              ? "Chicken weight in kg"
-                              : `Quantity in ${line.unit}`}
+                            {line.mobile
+                              ? "Mobile load purchase"
+                              : line.chicken
+                                ? "Chicken weight in kg"
+                                : `Quantity in ${line.unit}`}
                           </small>
                         </td>
                         <td>
-                          <input
-                            aria-label={`Purchase quantity ${index + 1}`}
-                            type="number"
-                            min={quantityStep(line.unit)}
-                            step={quantityStep(line.unit)}
-                            value={line.quantity / 1000}
-                            required
-                            onChange={(event) =>
-                              update(index, {
-                                quantity: Math.round(
-                                  Number(event.target.value) * 1000,
-                                ),
-                              })
-                            }
-                          />
+                          {line.mobile ? (
+                            "1 purchase"
+                          ) : (
+                            <input
+                              aria-label={`Purchase quantity ${index + 1}`}
+                              type="number"
+                              min={quantityStep(line.unit)}
+                              step={quantityStep(line.unit)}
+                              value={line.quantity / 1000}
+                              required
+                              onChange={(event) =>
+                                update(index, {
+                                  quantity: Math.round(
+                                    Number(event.target.value) * 1000,
+                                  ),
+                                })
+                              }
+                            />
+                          )}
                         </td>
                         <td>
                           {line.chicken ? (
@@ -451,13 +490,38 @@ export default function StockReceiptForm({
                             />
                           )}
                           <small className="purchase-cost-basis">
-                            {line.chicken
-                              ? "Total cost ÷ weight in kg."
-                              : `Cost per ${unitBasis(line.unit)}.`}
+                            {line.mobile
+                              ? "Total cost paid to supplier."
+                              : line.chicken
+                                ? "Total cost ÷ weight in kg."
+                                : `Cost per ${unitBasis(line.unit)}.`}
                           </small>
                         </td>
+                        {lines.some((item) => item.mobile) && (
+                          <td>
+                            {line.mobile ? (
+                              <input
+                                aria-label={`Mobile selling price ${index + 1}`}
+                                type="number"
+                                min="0.01"
+                                max="1000000000"
+                                step="0.01"
+                                required
+                                value={(line.service_value || 0) / 100}
+                                onChange={(event) =>
+                                  update(index, {
+                                    service_value: paisa(event.target.value),
+                                  })
+                                }
+                              />
+                            ) : (
+                              "—"
+                            )}
+                          </td>
+                        )}
                         <td>
-                          {line.chicken && !line.expiry_tracking ? (
+                          {line.mobile ||
+                          (line.chicken && !line.expiry_tracking) ? (
                             "—"
                           ) : (
                             <input
@@ -492,6 +556,16 @@ export default function StockReceiptForm({
                                   setDraft({
                                     ...line.product,
                                     purchase_price: line.unit_cost,
+                                    ...(line.mobile
+                                      ? {
+                                          mobile_purchase_price: String(
+                                            line.unit_cost / 100,
+                                          ),
+                                          mobile_purchase_selling_price: String(
+                                            line.service_value / 100,
+                                          ),
+                                        }
+                                      : {}),
                                     opening_quantity: String(
                                       line.quantity / 1000,
                                     ),

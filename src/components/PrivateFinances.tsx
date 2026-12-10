@@ -427,11 +427,9 @@ function FinanceFigures({
           <div className="finance-balances">
             {[
               [
-                "Cash in register",
+                "Cash balance",
                 data.cash_available,
-                data.register_open
-                  ? "Current open register"
-                  : "No open register",
+                "Recorded cash received minus cash paid",
               ],
               [
                 "Customer credit due",

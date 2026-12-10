@@ -130,12 +130,26 @@ export function useData<T = any>(
   action: string,
   payload?: unknown,
   enabled = true,
+  options: { refreshOnFocus?: boolean; refreshIntervalMs?: number } = {},
 ) {
   const revision = useApp((s) => s.revision);
   const [data, setData] = useState<T>();
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const key = JSON.stringify(payload);
+  useEffect(() => {
+    if (!enabled) return;
+    const refresh = () => setRefreshVersion((value) => value + 1);
+    if (options.refreshOnFocus) window.addEventListener("focus", refresh);
+    const interval = options.refreshIntervalMs
+      ? window.setInterval(refresh, options.refreshIntervalMs)
+      : undefined;
+    return () => {
+      window.removeEventListener("focus", refresh);
+      if (interval !== undefined) window.clearInterval(interval);
+    };
+  }, [enabled, options.refreshOnFocus, options.refreshIntervalMs]);
   useEffect(() => {
     if (!enabled) {
       setData(undefined);
@@ -144,7 +158,7 @@ export function useData<T = any>(
       return;
     }
     let active = true;
-    setLoading(true);
+    if (refreshVersion === 0) setLoading(true);
     setError("");
     api<T>(action, payload)
       .then((value) => {
@@ -159,7 +173,7 @@ export function useData<T = any>(
     return () => {
       active = false;
     };
-  }, [action, key, revision, enabled]);
+  }, [action, key, revision, enabled, refreshVersion]);
   return { data, error, loading };
 }
 export function Toast() {

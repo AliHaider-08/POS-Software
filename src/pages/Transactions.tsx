@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { quantityStep } from "../../shared/selling";
+import { isMobileServiceCategory } from "../../shared/mobile-services";
 import {
   Plus,
   Printer,
@@ -19,6 +20,7 @@ import {
   ReceiptText,
   CalendarDays,
   ChevronDown,
+  Trash2,
 } from "lucide-react";
 import {
   api,
@@ -39,6 +41,7 @@ import {
 } from "../lib";
 import type { Row } from "../../shared/types";
 import { unitBasis } from "../../shared/selling";
+import DeleteRecordDialog from "../components/DeleteRecordDialog";
 import StockReceiptForm from "../components/StockReceiptForm";
 export function Sales() {
   const { data: catalog } = useData("catalog");
@@ -432,6 +435,7 @@ function ReturnForm({
                           : `Approve restock ${r.product_name}`
                       }
                       type="checkbox"
+                      disabled={!r.product_id && !r.service_type}
                       checked={r.service_type ? !!r.restoreMobile : r.restock}
                       onChange={(e) =>
                         setLines(
@@ -450,7 +454,9 @@ function ReturnForm({
                     />
                     {r.service_type
                       ? "Provider refunded balance"
-                      : "Inspected & sellable"}
+                      : !r.product_id
+                        ? "Deleted product: refund only"
+                        : "Inspected & sellable"}
                   </label>
                 ),
               },
@@ -522,6 +528,7 @@ function PurchaseHistory() {
   const [page, setPage] = useState(1);
   useEffect(() => setPage(1), [search, status]);
   const purchases = useData<Row>("purchases.page", { page, search, status });
+  const [remove, setRemove] = useState<Row | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const detail = useData<Row>("purchase.detail", selected, selected !== null);
   return (
@@ -623,11 +630,32 @@ function PurchaseHistory() {
                   </div>
                 ),
               },
+              {
+                key: "actions",
+                label: "Actions",
+                render: (p) => (
+                  <button
+                    className="text-btn danger-text"
+                    aria-label={`Delete ${p.invoice}`}
+                    onClick={() => setRemove(p)}
+                  >
+                    <Trash2 size={17} /> Delete
+                  </button>
+                ),
+              },
             ]}
           />
         </State>
       </Section>
-      {selected !== null && (
+      {remove && (
+        <DeleteRecordDialog
+          entity="purchase"
+          id={remove.id}
+          onClose={() => setRemove(null)}
+          onDeleted={() => setSelected(null)}
+        />
+      )}
+      {selected !== null && !remove && (
         <Modal
           title="Purchase invoice"
           subtitle={detail.data?.invoice}
@@ -661,7 +689,10 @@ function PurchaseHistory() {
                       {
                         key: "quantity",
                         label: "Quantity",
-                        render: (r) => `${qty(r.quantity)} ${r.unit}`,
+                        render: (r) =>
+                          r.service_value
+                            ? `${money(r.service_value)} load`
+                            : `${qty(r.quantity)} ${r.unit}`,
                       },
                       {
                         key: "unit_cost",
@@ -761,6 +792,12 @@ function PurchaseHistory() {
                   )}
                   <div className="form-footer">
                     <button
+                      className="btn danger-text"
+                      onClick={() => setRemove(detail.data!)}
+                    >
+                      <Trash2 size={17} /> Delete invoice
+                    </button>
+                    <button
                       className="btn"
                       onClick={() =>
                         perform(
@@ -798,6 +835,17 @@ export function Inventory() {
   const [adjust, setAdjust] = useState<Row | null>(null);
   const [approve, setApprove] = useState<Row | null>(null);
   const batches = data?.batches || [];
+  const mobileWallets = (data?.mobile_wallets || []).filter(
+    (wallet: Row) =>
+      filter === "all" &&
+      (category === "all" ||
+        isMobileServiceCategory(
+          catalog?.categories.find((c: Row) => String(c.id) === category)?.name,
+        )) &&
+      `Easy Load ${wallet.provider}`
+        .toLowerCase()
+        .includes(search.toLowerCase()),
+  );
   const filtered = batches.filter(
     (b: Row) =>
       `${b.product} ${b.barcode} ${b.batch_number} ${b.category} ${b.supplier || ""}`
@@ -855,7 +903,11 @@ export function Inventory() {
           {
             name: "Stock valuation",
             value: money(
-              batches.reduce((s: number, b: Row) => s + b.cost_remaining, 0),
+              batches.reduce((s: number, b: Row) => s + b.cost_remaining, 0) +
+                (data?.mobile_wallets || []).reduce(
+                  (sum: number, wallet: Row) => sum + wallet.cost_balance,
+                  0,
+                ),
             ),
             icon: Package,
           },
@@ -971,6 +1023,34 @@ export function Inventory() {
           <State loading={loading} error={error}>
             {tab === "batches" ? (
               <div className="inventory-batches">
+                {mobileWallets.length > 0 && (
+                  <Section
+                    title="Mobile service inventory"
+                    subtitle="Supplier purchases appear here after Add to inventory. POS sales deduct the available load."
+                  >
+                    <Table
+                      rows={mobileWallets}
+                      columns={[
+                        {
+                          key: "provider",
+                          label: "Service / account",
+                          render: (wallet: Row) =>
+                            `Easy Load · ${wallet.provider}`,
+                        },
+                        {
+                          key: "balance",
+                          label: "Available load",
+                          render: (wallet: Row) => money(wallet.balance),
+                        },
+                        {
+                          key: "cost_balance",
+                          label: "Remaining purchase cost",
+                          render: (wallet: Row) => money(wallet.cost_balance),
+                        },
+                      ]}
+                    />
+                  </Section>
+                )}
                 <Table
                   rows={filtered}
                   empty="No stock batches found"

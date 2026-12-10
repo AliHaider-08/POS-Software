@@ -1,3 +1,4 @@
+import AccountPdfButton from "./AccountPdfButton";
 import { useState } from "react";
 import type { Row } from "../../shared/types";
 import { displayDate } from "../../shared/display";
@@ -31,7 +32,13 @@ export default function SupplierStatement({
             <State loading={ledger.loading} error={ledger.error}>
               {ledger.data?.party && (
                 <>
-                  <h3>{ledger.data.party.name}</h3>
+                  <div
+                    className="toolbar wrap"
+                    style={{ justifyContent: "space-between" }}
+                  >
+                    <h3>{ledger.data.party.name}</h3>
+                    <AccountPdfButton kind="supplier" id={supplierId} />
+                  </div>
                   <p>
                     Opening dues {money(ledger.data.party.opening_balance)} ·
                     Your store must pay{" "}

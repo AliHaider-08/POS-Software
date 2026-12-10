@@ -3,20 +3,26 @@ import type { Row } from "../../shared/types";
 import {
   defaultMobileWallet,
   isMobileServiceCategory,
+  isVariableMobileService,
 } from "../../shared/mobile-services";
-import { money } from "../lib";
+import { money, paisa } from "../lib";
+import SupplierPurchaseFields from "./SupplierPurchaseFields";
 
 export default function MobileServiceProductFields({
   data,
   edit,
   onChange,
+  receiptDraft = false,
+  onAddSupplier,
 }: {
   data: Row;
   edit: Row;
   onChange: (value: Row) => void;
+  receiptDraft?: boolean;
+  onAddSupplier?: () => void;
 }) {
   const patch = (value: Row) => onChange({ ...edit, ...value });
-  const type = edit.service_type || "easyload";
+  const type = edit.id ? edit.service_type || "easyload" : "easyload";
   const wallets: Row[] = data.mobile_wallets || [];
   const initialWallet =
     wallets.find((w) => w.id === Number(edit.mobile_wallet_id)) ||
@@ -24,19 +30,27 @@ export default function MobileServiceProductFields({
   const [walletId, setWalletId] = useState<number>(initialWallet?.id || 0);
   const [expected, setExpected] = useState<number>(initialWallet?.balance || 0);
   const [balance, setBalance] = useState(
-    initialWallet ? String(initialWallet.balance / 100) : "",
+    String((initialWallet?.balance || 0) / 100),
+  );
+  const [purchasePrice, setPurchasePrice] = useState(
+    edit.mobile_purchase_price ?? "",
   );
   const [requestId, setRequestId] = useState(crypto.randomUUID());
-  const [variable, setVariable] = useState(
-    edit.service_variable_price !== undefined
-      ? !!edit.service_variable_price
-      : edit.id || edit.adding_variant
-        ? type === "easyload"
-        : true,
+  const variableService = isVariableMobileService({
+    service_type: type,
+    service_variable_price: edit.service_variable_price,
+  });
+  const [sellingPrice, setSellingPrice] = useState(
+    type === "easyload"
+      ? (edit.mobile_purchase_selling_price ?? "")
+      : String((edit.selling_price || 0) / 100),
   );
-  const variableService = type === "easyload" || variable;
+  const purchaseEntered =
+    purchasePrice !== "" || (type === "easyload" && sellingPrice !== "");
+  const received =
+    type === "easyload" ? paisa(sellingPrice) : paisa(purchasePrice);
   const serviceName = type === "easyload" ? "Easy Load" : "Direct Payment";
-  const name = (edit.family_name || edit.name) ?? serviceName;
+  const name = edit.family_name || edit.name || serviceName;
   return (
     <div className="modal-body">
       <div className="form-grid">
@@ -78,57 +92,99 @@ export default function MobileServiceProductFields({
           <span>
             Service <b>*</b>
           </span>
-          <select
-            name="service_type"
-            value={type}
-            onChange={(event) => {
-              const next = event.target.value;
-              patch({
-                service_type: next,
-                ...(!edit.name ||
-                [
-                  "Easyload",
-                  "Easy Load",
-                  "Direct package",
-                  "Direct Package",
-                  "Direct Payment",
-                ].includes(edit.name)
-                  ? {
-                      name:
-                        next === "easyload" ? "Easy Load" : "Direct Payment",
-                      family_name: "",
-                    }
-                  : {}),
-              });
-            }}
-          >
-            <option value="easyload">Easy Load</option>
-            <option value="package">Direct Payment</option>
+          <select name="service_type" defaultValue={type}>
+            {type === "package" ? (
+              <option value="package">Direct Payment</option>
+            ) : (
+              <option value="easyload">Easy Load</option>
+            )}
           </select>
         </label>
-        <label className="field span-2">
-          <span>
-            Total Balance / Money Stock (PKR) <b>*</b>
-          </span>
+        <label className="field">
+          <span>Purchase price (PKR)</span>
           <input
-            name="mobile_balance"
-            aria-label="Total Balance / Money Stock (PKR)"
+            name="mobile_purchase_price"
+            aria-label="Purchase price (PKR)"
             type="number"
             min="0"
             max="1000000000"
             step="0.01"
-            required
-            placeholder="Example: 10000"
-            value={balance}
-            onChange={(event) => setBalance(event.target.value)}
+            required={
+              receiptDraft ||
+              !edit.id ||
+              (type === "easyload" && sellingPrice !== "")
+            }
+            value={purchasePrice}
+            onChange={(event) => setPurchasePrice(event.target.value)}
           />
           <small>
-            Enter the money currently available on the mobile account. Easy Load
-            and Direct Payment share this balance. Selling PKR 100 deducts PKR
-            100 when the bill completes.
+            {receiptDraft
+              ? "Amount charged by this supplier for the load."
+              : "Supplier purchase cost. Leave both prices empty when only editing the service."}
           </small>
         </label>
+        <label className="field">
+          <span>Selling price (PKR)</span>
+          <input
+            name={
+              type === "easyload"
+                ? "mobile_purchase_selling_price"
+                : "selling_price"
+            }
+            aria-label="Selling price (PKR)"
+            type="number"
+            min={
+              receiptDraft || !edit.id || purchaseEntered || type !== "easyload"
+                ? "0.01"
+                : "0"
+            }
+            max="1000000000"
+            step="0.01"
+            required={
+              receiptDraft ||
+              !edit.id ||
+              purchasePrice !== "" ||
+              type !== "easyload"
+            }
+            value={sellingPrice}
+            onChange={(event) => setSellingPrice(event.target.value)}
+          />
+          {type === "easyload" && (
+            <small>Total load value received from the company.</small>
+          )}
+        </label>
       </div>
+      {receiptDraft ? (
+        <p className="muted">
+          The load becomes available in inventory and POS after this supplier
+          purchase is received.
+        </p>
+      ) : (
+        <p className="muted" aria-live="polite">
+          Available balance: <b>{money(paisa(balance))}</b>
+          {purchaseEntered && (
+            <>
+              {" "}
+              · After adding to inventory:{" "}
+              <b>{money(paisa(balance) + received)}</b>
+            </>
+          )}
+        </p>
+      )}
+      {!receiptDraft &&
+        type === "easyload" &&
+        (!edit.id || purchaseEntered) && (
+          <SupplierPurchaseFields
+            suppliers={data.suppliers || []}
+            settings={data.settings || {}}
+            edit={edit}
+            total={paisa(purchasePrice)}
+            hasStock={received > 0}
+            onChange={patch}
+            onAddSupplier={onAddSupplier}
+            pendingInventory
+          />
+        )}
       <details open={!!edit.adding_variant}>
         <summary>More options</summary>
         <div className="form-grid">
@@ -157,7 +213,7 @@ export default function MobileServiceProductFields({
                     wallet = wallets.find((w) => w.id === id);
                   setWalletId(id);
                   setExpected(wallet?.balance || 0);
-                  setBalance(wallet ? String(wallet.balance / 100) : "");
+                  setBalance(String((wallet?.balance || 0) / 100));
                   setRequestId(crypto.randomUUID());
                 }}
               >
@@ -183,59 +239,42 @@ export default function MobileServiceProductFields({
               placeholder="Optional package name or duration"
             />
           </label>
-          {type === "package" && (
-            <label className="checkbox">
+          {!variableService && (
+            <label className="field">
+              <span>Balance used per package (PKR)</span>
               <input
-                type="checkbox"
-                checked={!variable}
-                onChange={(event) => setVariable(!event.target.checked)}
+                name="service_debit"
+                type="number"
+                min="0.01"
+                max="1000000000"
+                step="0.01"
+                required
+                value={(edit.service_debit || 0) / 100}
+                onChange={(event) =>
+                  patch({ service_debit: paisa(event.target.value) })
+                }
               />{" "}
-              Use a fixed package amount and price
             </label>
           )}
-          {!variableService && (
-            <>
-              <label className="field">
-                <span>
-                  Balance used per package (PKR) <b>*</b>
-                </span>
-                <input
-                  name="service_debit"
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  required
-                  value={(edit.service_debit || 0) / 100}
-                  onChange={(event) =>
-                    patch({
-                      service_debit: Math.round(
-                        Number(event.target.value) * 100,
-                      ),
-                    })
-                  }
-                />
-              </label>
-              <label className="field">
-                <span>
-                  Customer price (PKR) <b>*</b>
-                </span>
-                <input
-                  name="selling_price"
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  required
-                  value={(edit.selling_price || 0) / 100}
-                  onChange={(event) =>
-                    patch({
-                      selling_price: Math.round(
-                        Number(event.target.value) * 100,
-                      ),
-                    })
-                  }
-                />
-              </label>
-            </>
+          {!receiptDraft && (
+            <label className="field span-2">
+              <span>Existing balance before this purchase (PKR)</span>
+              <input
+                name="mobile_balance"
+                aria-label="Existing balance before this purchase (PKR)"
+                type="number"
+                min="0"
+                max="1000000000"
+                step="0.01"
+                required
+                value={balance}
+                onChange={(event) => setBalance(event.target.value)}
+              />
+              <small>
+                Change this only to correct an existing balance; enter new
+                purchases above.
+              </small>
+            </label>
           )}
           <label className="field span-2">
             <span>Notes</span>
@@ -276,10 +315,10 @@ export default function MobileServiceProductFields({
         value={wallets.find((w) => w.id === walletId)?.provider || ""}
       />
       {variableService && (
-        <>
-          <input type="hidden" name="service_debit" value="0" />
-          <input type="hidden" name="selling_price" value="0" />
-        </>
+        <input type="hidden" name="service_debit" value="0" />
+      )}
+      {type === "easyload" && (
+        <input type="hidden" name="selling_price" value="0" />
       )}
       {[
         "barcode",
@@ -293,7 +332,13 @@ export default function MobileServiceProductFields({
           key={field}
           type="hidden"
           name={field}
-          value={field === "barcode" ? "" : "0"}
+          value={
+            field === "barcode"
+              ? ""
+              : field === "quantity" && receiptDraft
+                ? "1"
+                : "0"
+          }
         />
       ))}
     </div>

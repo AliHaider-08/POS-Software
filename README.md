@@ -6,6 +6,12 @@ An offline Windows desktop application built with Electron, React, TypeScript, T
 
 ## Run the application
 
+Release 1.6.7 adds Save PDF to Customer khata and Supplier udhar rows, plus Save full khata PDF inside each account. Full statements include all saved dates, settled and pending bills with every product line, initial and later payments, running balances, customer returns/refunds, and linked customer loans with repayments. Split khata collections are counted once. The existing customer month PDF remains available. PDFs use A4 pages, repeated table headings, page numbers and system font support for Unicode names; the Save dialog lets users choose where to keep a shareable copy. Exporting does not alter account balances or send the file automatically.
+
+Release 1.6.6 adds permanent Delete actions to Products, Purchases, Customers and Suppliers. Administrators review the exact stock/payment effects and type DELETE before deletion. Product deletion removes the live product row and barcodes; remaining physical stock is written off, while past bill snapshots and shared mobile balances remain. Customers and suppliers must have no outstanding balance, and linked customer loans must be settled. Purchase deletion removes the invoice, reverses its original payment and unpaid amount, and removes unused received stock/load. Bills whose stock was used or whose reversal would overpay the supplier cannot be deleted. Repeated requests cannot double-reverse balances or recreate a deleted purchase. Database upgrades automatically save a pre-upgrade snapshot and support existing backups.
+
+Release 1.6.5 shows all saved supplier purchase bills in the Dashboard's Total purchases card, with today's purchases shown separately. Cash sales, purchases, collections, expenses and refunds are recorded automatically; the manual Open/Close Register steps are removed. Expenses & Cash provides optional Add cash and Record withdrawal actions. Existing cash records are retained, including the latest counted balance when continuing from a previously closed register. The update preserves the existing store database.
+
 Release 1.6.3 fixes the desktop permissions for Mobile balances, rejects changed loan/khata retries, and checks database integrity and record references on startup. The installer preserves existing store records and contains no demo database. See [the fixes and verification details](docs/RELEASE-1.6.3.md).
 
 Release 1.6.2 removes the first-product/receive-stock reminder banner from the Dashboard. The remaining dashboard cards and workflows retain their behavior.
@@ -62,7 +68,7 @@ npm run dist        # Windows NSIS installer in release/
 
 Dependency installation and building an installer may download development tools. Daily operation of the installed software is entirely local. The SQLite native library uses bundled N-API binaries; a C++ toolchain is not needed for the supported Windows x64 build. The installer preserves the application-data folder on upgrades and uninstall.
 
-Project test suites, sample fixtures, generated reports and testing dependencies have been removed. Saved store records, database backups and recovery files are preserved. The application does not automatically create demo products, customers or sales.
+The installer excludes project test suites, sample fixtures and generated reports. Saved store records, database backups and recovery files are preserved. The application does not automatically create demo products, customers or sales.
 
 Windows builds generate a neutral storefront application icon for Devzone POS. Client branding remains inside each store's workspace and receipts. `npm run build:icons` regenerates the PNG and multi-resolution ICO assets; the original Saleem logo remains available for existing store records.
 

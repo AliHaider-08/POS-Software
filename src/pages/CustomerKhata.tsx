@@ -33,6 +33,7 @@ import {
   useData,
 } from "../lib";
 import { displayDate } from "../../shared/display";
+import AccountPdfButton from "../components/AccountPdfButton";
 import { beginCustomerSale } from "./POS";
 
 export default function CustomerKhata() {
@@ -266,6 +267,12 @@ export default function CustomerKhata() {
                               >
                                 Open khata
                               </button>
+                              <AccountPdfButton
+                                kind="customer"
+                                id={c.id}
+                                className="btn small-btn"
+                                label="Save PDF"
+                              />
                               {c.total_balance > 0 && (
                                 <button
                                   className="text-btn"
@@ -355,6 +362,7 @@ export default function CustomerKhata() {
                   <Wallet size={16} />
                   Collect payment
                 </button>
+                <AccountPdfButton kind="customer" id={data.party.id} />
                 <button
                   className="btn"
                   onClick={() =>
@@ -1103,7 +1111,8 @@ function CollectionForm({
           <Field label="Note / reference" name="note" type="textarea" />
           <p className="muted">
             Payments clear store credit first, then linked money loans from
-            oldest to newest. Cash is recorded in the current open register.
+            oldest to newest. Cash payments update the cash balance
+            automatically.
           </p>
         </div>
       </Form>

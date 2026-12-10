@@ -53,7 +53,6 @@ import {
   Form,
   Modal,
   money,
-  paisa,
   perform,
   qty,
   State,
@@ -148,7 +147,6 @@ export default function POS() {
   const [received, setReceived] = useState("");
   const [method, setMethod] = useState("Cash");
   const [busy, setBusy] = useState(false);
-  const [openRegister, setOpenRegister] = useState(false);
   const [held, setHeld] = useState<Row[] | null>(null);
   const [hold, setHold] = useState(false);
   const [cancel, setCancel] = useState(false);
@@ -179,7 +177,6 @@ export default function POS() {
     hold ||
     cancel ||
     completed ||
-    openRegister ||
     chicken ||
     packet ||
     mobileService
@@ -221,19 +218,11 @@ export default function POS() {
   const canCredit =
     user?.role === "admin" || data?.settings.allow_cashier_credit;
   const credit = Math.max(0, total - paid);
-  const registerError =
-    cart.items.length &&
-    paid > 0 &&
-    method === "Cash" &&
-    data?.register_open === false
-      ? "Open the cash register and enter the starting cash to take this payment. Your current bill will be kept."
-      : "";
   const selectedCustomer = data?.customers.find(
     (c: Row) => c.id === cart.customer_id,
   );
   const paymentError =
-    registerError ||
-    (cart.items.length && (credit > 0 || cart.pay_later)
+    cart.items.length && (credit > 0 || cart.pay_later)
       ? !selectedCustomer
         ? "Select a registered customer for Pay later / Khata, or enter full payment."
         : !canCredit
@@ -241,7 +230,7 @@ export default function POS() {
           : ""
       : method !== "Cash" && paid > total
         ? "Noncash payment cannot exceed the bill total."
-        : "");
+        : "";
   const visibleProducts = products.filter(
     (p: Row) =>
       (!category || p.category_id === Number(category)) &&
@@ -436,10 +425,6 @@ export default function POS() {
         notify(`${product.name}: ${sellingQuantityError(product.unit)}`, true);
         return;
       }
-    }
-    if (registerError) {
-      setOpenRegister(true);
-      return;
     }
     if (paymentError) {
       notify(paymentError, true);
@@ -1184,24 +1169,11 @@ export default function POS() {
                       onClick={checkout}
                     >
                       <CreditCard size={20} />
-                      {busy
-                        ? "Processing sale…"
-                        : registerError
-                          ? "Open register to continue"
-                          : "Complete sale"}
+                      {busy ? "Processing sale…" : "Complete sale"}
                       <kbd>F8</kbd>
                     </button>
                   </div>
                   <div className="cart-bottom-actions">
-                    {data.register_open === false && (
-                      <button
-                        className="text-btn"
-                        disabled={busy}
-                        onClick={() => setOpenRegister(true)}
-                      >
-                        <Banknote size={14} /> Open register
-                      </button>
-                    )}
                     <button
                       className="text-btn"
                       onClick={async () => {
@@ -1230,42 +1202,6 @@ export default function POS() {
         </State>
       </div>
 
-      {openRegister && (
-        <Modal
-          title="Open cash register"
-          subtitle="Start taking cash payments without leaving your current bill."
-          onClose={() => setOpenRegister(false)}
-        >
-          <Form
-            submit="Open register"
-            onCancel={() => setOpenRegister(false)}
-            onSubmit={async (f) => {
-              await perform(
-                "cash.open",
-                { opening: paisa(f.get("opening")) },
-                "Cash register opened. You can now complete the sale.",
-              );
-              setOpenRegister(false);
-            }}
-          >
-            <div className="modal-body">
-              <p>
-                Count the cash already in the drawer before this sale. Enter
-                zero if the drawer is empty. This opens the shared register for
-                all cashiers.
-              </p>
-              <Field
-                label="Opening float (PKR)"
-                name="opening"
-                type="number"
-                step="0.01"
-                min="0"
-                required
-              />
-            </div>
-          </Form>
-        </Modal>
-      )}
       {mobileService && (
         <MobileServiceSaleDialog
           product={mobileService.product}

@@ -4,6 +4,7 @@ import {
   mobileNumber,
   validMobileNumber,
   isVariableMobileService,
+  mobileServicePrice,
 } from "../../shared/mobile-services";
 import { Form, Modal, money, paisa } from "../lib";
 
@@ -41,10 +42,14 @@ export default function MobileServiceSaleDialog({
   const [phone, setPhone] = useState(line?.service_phone || "");
   const [reference, setReference] = useState(line?.service_reference || "");
   const [differentPrice, setDifferentPrice] = useState(
-    !!line && line.unit_price !== line.service_value,
+    !!line &&
+      line.unit_price !== mobileServicePrice(product, line.service_value),
   );
   const value = paisa(amount);
-  const charge = variable && !differentPrice ? value : paisa(price);
+  const charge =
+    variable && !differentPrice
+      ? mobileServicePrice(product, value)
+      : paisa(price);
   const valid =
     (!phone || validMobileNumber(phone)) &&
     Number.isSafeInteger(value) &&
@@ -105,7 +110,7 @@ export default function MobileServiceSaleDialog({
             </p>
           )}
           <p>
-            Total to add to sale: <b>{money(charge)}</b>
+            Selling price: <b>{money(charge)}</b>
           </p>
           <details>
             <summary>More options</summary>
@@ -136,7 +141,9 @@ export default function MobileServiceSaleDialog({
                     checked={differentPrice}
                     onChange={(event) => {
                       setDifferentPrice(event.target.checked);
-                      setPrice(amount);
+                      setPrice(
+                        String(mobileServicePrice(product, value) / 100),
+                      );
                     }}
                   />{" "}
                   Set a different customer price / fee
@@ -145,7 +152,7 @@ export default function MobileServiceSaleDialog({
               {(!variable || differentPrice) && (
                 <label className="field">
                   <span>
-                    Customer price (PKR) <b>*</b>
+                    Selling price (PKR) <b>*</b>
                   </span>
                   <input
                     type="number"

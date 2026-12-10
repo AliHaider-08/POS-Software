@@ -19,6 +19,7 @@ import {
   useApp,
   useData,
 } from "../lib";
+import AccountPdfButton from "./AccountPdfButton";
 import SupplierStatement from "./SupplierStatement";
 
 export default function SupplierDues() {
@@ -169,6 +170,12 @@ export default function SupplierDues() {
                     >
                       Statement
                     </button>
+                    <AccountPdfButton
+                      kind="supplier"
+                      id={company.id}
+                      className="btn small-btn"
+                      label="Save PDF"
+                    />
                     {company.balance > 0 && (
                       <button
                         className="btn small-btn"

@@ -7,7 +7,8 @@ import { migrateSecurity } from "./security-migration";
 import { categorySubtypeDefaults } from "../shared/subtypes";
 import { categoryBrandDefaults } from "../shared/brands";
 import { mergeDuplicateProducts } from "./product-merge";
-export const DATABASE_VERSION = 20;
+import { migratePermanentDeletion } from "./deletion-migration";
+export const DATABASE_VERSION = 22;
 export const PRODUCT_FAMILY_TRIGGERS = [
   "guard_product_family_insert",
   "guard_product_family_update",
@@ -585,6 +586,21 @@ export function openDatabase(filename: string): DB {
           ).run(JSON.stringify(["Easy Load", "Direct Payment"]), category.id);
         db.prepare("INSERT INTO schema_migrations(version) VALUES(20)").run();
       })();
+    if ((current.version || 0) < 21)
+      db.transaction(() => {
+        db.exec(`ALTER TABLE purchase_items ADD COLUMN line_index INTEGER NOT NULL DEFAULT 0 CHECK(line_index>=0);
+          UPDATE purchase_items SET line_index=(SELECT COUNT(*) FROM purchase_items previous WHERE previous.purchase_id=purchase_items.purchase_id AND previous.id<purchase_items.id);
+          CREATE TABLE mobile_purchase_items(
+            id INTEGER PRIMARY KEY,purchase_id INTEGER NOT NULL REFERENCES purchases(id),
+            product_id INTEGER NOT NULL REFERENCES products(id),wallet_id INTEGER NOT NULL REFERENCES mobile_wallets(id),
+            line_index INTEGER NOT NULL CHECK(line_index>=0),quantity INTEGER NOT NULL CHECK(quantity=1000),
+            unit_cost INTEGER NOT NULL CHECK(unit_cost>=0),total INTEGER NOT NULL CHECK(total=unit_cost),
+            service_value INTEGER NOT NULL CHECK(service_value>0),product_name TEXT NOT NULL,unit_name TEXT NOT NULL DEFAULT 'Service',
+            UNIQUE(purchase_id,line_index));
+          CREATE INDEX idx_mobile_purchase_items_product ON mobile_purchase_items(product_id);`);
+        db.prepare("INSERT INTO schema_migrations(version) VALUES(21)").run();
+      })();
+    if ((current.version || 0) < 22) migratePermanentDeletion(db);
     if (db.pragma("integrity_check(1)", { simple: true }) !== "ok")
       throw new Error(
         "Database integrity check failed. Preserve this database and restore a verified backup.",

@@ -547,16 +547,15 @@ export default function App() {
                 </b>
                 <p>
                   {user.role === "cashier" ? (
-                    "Scan or search for products, check quantities, enter payment and complete the sale. Use Open register in POS and enter the starting cash before taking cash payments. Your products and stock are managed by the administrator. Discounts, price changes and khata sales follow the administrator's permissions."
+                    "Scan or search for products, check quantities, enter payment and complete the sale. Cash payments are recorded automatically. Your products and stock are managed by the administrator. Discounts, price changes and khata sales follow the administrator's permissions."
                   ) : (
                     <>
-                      Open a cash register in POS or Expenses &amp; Cash. In
-                      Purchases → New purchase, select or add a supplier and
+                      In Purchases → New purchase, select or add a supplier and
                       save the purchase bill. Open the saved bill and select Add
                       to inventory to make its products available. Track
                       supplier dues in Udhar / Loans. Use POS to scan a barcode
-                      and press Enter. Configure a backup folder in Backup &
-                      Restore.
+                      and press Enter. Cash payments are recorded automatically.
+                      Configure a backup folder in Backup & Restore.
                     </>
                   )}
                 </p>

@@ -62,6 +62,16 @@ export function mergeDuplicateProducts(db: Database.Database) {
       db.prepare(
         "UPDATE purchase_items SET product_id=? WHERE product_id=?",
       ).run(canonical.id, duplicate.id);
+      if (
+        db
+          .prepare(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='mobile_purchase_items'",
+          )
+          .get()
+      )
+        db.prepare(
+          "UPDATE mobile_purchase_items SET product_id=? WHERE product_id=?",
+        ).run(canonical.id, duplicate.id);
       db.prepare("UPDATE sale_items SET product_id=? WHERE product_id=?").run(
         canonical.id,
         duplicate.id,

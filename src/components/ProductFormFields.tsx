@@ -63,6 +63,8 @@ export default function ProductFormFields(
         data={props.data}
         edit={props.edit}
         onChange={props.onChange}
+        receiptDraft={props.receiptDraft}
+        onAddSupplier={props.onAddSupplier}
       />
     );
   return <StockedProductFormFields {...props} />;

@@ -396,8 +396,8 @@ function LoanForm({
           </div>
           <Field label="Note / reason" name="note" type="textarea" />
           <p className="muted">
-            Cash entries update the current open register. Bank transfers do not
-            change drawer cash.
+            Cash entries update the cash balance automatically. Bank transfers
+            do not change drawer cash.
           </p>
         </div>
       </Form>

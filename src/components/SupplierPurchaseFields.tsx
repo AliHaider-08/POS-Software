@@ -9,6 +9,7 @@ export default function SupplierPurchaseFields({
   hasStock,
   onChange,
   onAddSupplier,
+  pendingInventory = false,
 }: {
   suppliers: Row[];
   settings: Row;
@@ -17,6 +18,7 @@ export default function SupplierPurchaseFields({
   hasStock: boolean;
   onChange: (patch: Row) => void;
   onAddSupplier?: () => void;
+  pendingInventory?: boolean;
 }) {
   const terms = edit.purchase_terms || "credit";
   const paid =
@@ -30,8 +32,9 @@ export default function SupplierPurchaseFields({
     >
       <h3>Supplier &amp; purchase bill</h3>
       <p className="muted">
-        Choose who supplied this stock and how you are paying. A purchase bill
-        is saved together with the product and stock.
+        {pendingInventory
+          ? "Choose the supplier and payment terms. Save the purchase bill first, then add it to inventory from Purchases."
+          : "Choose who supplied this stock and how you are paying. A purchase bill is saved together with the product and stock."}
       </p>
       <div className="form-grid">
         <label className="field">
@@ -154,8 +157,9 @@ export default function SupplierPurchaseFields({
       </div>
       {!hasStock && (
         <p className="muted">
-          With quantity zero, only the product details are saved. No purchase
-          bill or payment is created.
+          {pendingInventory
+            ? "Enter both prices above to record a supplier purchase."
+            : "With quantity zero, only the product details are saved. No purchase bill or payment is created."}
         </p>
       )}
     </div>

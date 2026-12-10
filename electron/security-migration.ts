@@ -97,21 +97,21 @@ export function migrateSecurity(db: DB) {
       name: "purchase_item_batch",
       table: "purchase_items",
       invalid:
-        "NOT EXISTS(SELECT 1 FROM product_batches b WHERE b.id=NEW.batch_id AND b.product_id=NEW.product_id AND b.purchase_id=NEW.purchase_id)",
+        "NOT EXISTS(SELECT 1 FROM product_batches b WHERE b.id=NEW.batch_id AND b.product_id IS NEW.product_id AND b.purchase_id=NEW.purchase_id)",
       message: "Purchase line does not match its stock batch.",
     },
     {
       name: "allocation_product",
       table: "sale_allocations",
       invalid:
-        "NEW.quantity<=0 OR NEW.cost<0 OR NOT EXISTS(SELECT 1 FROM product_batches b JOIN sale_items i ON i.product_id=b.product_id WHERE b.id=NEW.batch_id AND i.id=NEW.sale_item_id)",
+        "NEW.quantity<=0 OR NEW.cost<0 OR NOT EXISTS(SELECT 1 FROM product_batches b JOIN sale_items i ON i.product_id IS b.product_id WHERE b.id=NEW.batch_id AND i.id=NEW.sale_item_id)",
       message: "Sale allocation does not match its product batch.",
     },
     {
       name: "movement_product",
       table: "inventory_movements",
       invalid:
-        "NOT EXISTS(SELECT 1 FROM product_batches b WHERE b.id=NEW.batch_id AND b.product_id=NEW.product_id)",
+        "NOT EXISTS(SELECT 1 FROM product_batches b WHERE b.id=NEW.batch_id AND b.product_id IS NEW.product_id)",
       message: "Stock movement does not match its product batch.",
     },
     {

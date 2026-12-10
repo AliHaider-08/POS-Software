@@ -24,6 +24,8 @@ import {
 } from "../shared/mobile-services";
 import {
   mobileWallets,
+  ensureMobileWallet,
+  receiveMobilePurchase,
   mobileWalletDetails,
   recordMobileBalance,
   configureProductMobileBalance,
@@ -37,6 +39,7 @@ import {
 } from "../shared/product-identity";
 import { canonicalProductId } from "./product-merge";
 import { assertUnchangedRetry } from "./request-retry";
+import { deletePreview, deleteRecord } from "./deletion";
 import {
   khataSummary,
   khataDetail,
@@ -264,28 +267,49 @@ export class StoreService {
   }
   cash(amount: number, type: string, reference: string, method = "Cash") {
     if (!amount || method !== "Cash") return;
-    const session = this.one(
-      "SELECT * FROM cash_sessions WHERE closed_at IS NULL",
-    );
-    if (!session)
-      throw new Error(
-        "Open the cash register before recording a cash transaction.",
+    this.db.transaction(() => {
+      let session = this.one(
+        "SELECT * FROM cash_sessions WHERE closed_at IS NULL",
       );
-    this.run(
-      "INSERT INTO cash_movements(session_id,amount,type,reference,user_id) VALUES(?,?,?,?,?)",
-      session.id,
-      amount,
-      type,
-      reference,
-      this.user!.id,
-    );
+      if (!session) {
+        const previous = this.one(
+          "SELECT id,closing FROM cash_sessions WHERE closed_at IS NOT NULL ORDER BY id DESC LIMIT 1",
+        );
+        const opening = previous?.closing ?? 0;
+        const id = Number(
+          this.run(
+            "INSERT INTO cash_sessions(user_id,opening) VALUES(?,?)",
+            this.user!.id,
+            opening,
+          ).lastInsertRowid,
+        );
+        session = { id };
+        this.audit("cash_tracking_started", {
+          opening,
+          previous_session_id: previous?.id ?? null,
+        });
+      }
+      this.run(
+        "INSERT INTO cash_movements(session_id,amount,type,reference,user_id) VALUES(?,?,?,?,?)",
+        session.id,
+        amount,
+        type,
+        reference,
+        this.user!.id,
+      );
+    })();
   }
   method(method: string) {
     if (!(this.settings().payment_methods as string[]).includes(method))
       throw new Error("Select a configured payment method.");
   }
   invoice(prefix: string, table: "sales" | "purchases" | "sale_returns") {
-    const next = this.one(`SELECT COALESCE(MAX(id),0)+1 AS n FROM ${table}`).n;
+    const next =
+      table === "purchases"
+        ? this.one(
+            "SELECT MAX(COALESCE((SELECT MAX(id) FROM purchases),0),COALESCE((SELECT seq FROM sqlite_sequence WHERE name='purchases'),0))+1 AS n",
+          ).n
+        : this.one(`SELECT COALESCE(MAX(id),0)+1 AS n FROM ${table}`).n;
     return `${prefix}-${today().replaceAll("-", "")}-${String(next).padStart(6, "0")}`;
   }
   move(
@@ -443,7 +467,13 @@ export class StoreService {
           "SELECT product_id FROM inventory_movements WHERE type='opening' AND reference=? LIMIT 1",
           opening.request_id,
         );
-        if (existing) return existing.product_id;
+        if (existing) {
+          if (!existing.product_id)
+            throw new Error(
+              "This product was permanently deleted. Start a new product entry.",
+            );
+          return existing.product_id;
+        }
         if (p.expiry_tracking && !opening.expiry_date)
           throw new Error(`Expiry date required for ${p.name}.`);
         if (opening.expiry_date && opening.expiry_date < today())
@@ -494,7 +524,8 @@ export class StoreService {
         existingProduct &&
         isMobileService(existingProduct) !== isMobileService(p) &&
         this.one(
-          "SELECT 1 FROM product_batches WHERE product_id=? UNION ALL SELECT 1 FROM sale_items WHERE product_id=? UNION ALL SELECT 1 FROM purchase_items WHERE product_id=? LIMIT 1",
+          "SELECT 1 FROM product_batches WHERE product_id=? UNION ALL SELECT 1 FROM sale_items WHERE product_id=? UNION ALL SELECT 1 FROM purchase_items WHERE product_id=? UNION ALL SELECT 1 FROM mobile_purchase_items WHERE product_id=? LIMIT 1",
+          p.id!,
           p.id!,
           p.id!,
           p.id!,
@@ -504,6 +535,10 @@ export class StoreService {
           "A product with stock or sales history cannot switch between a service and a physical product. Create a new service product.",
         );
       if (isMobileService(p)) {
+        if (p.mobile_purchase && p.mobile_balance === undefined)
+          throw new Error(
+            "Reopen the product form before recording a load purchase.",
+          );
         if (opening)
           throw new Error(
             "Mobile services use a provider balance, not physical opening stock.",
@@ -516,11 +551,13 @@ export class StoreService {
             mobile_balance: p.mobile_balance,
             mobile_balance_expected: p.mobile_balance_expected,
             mobile_balance_request_id: p.mobile_balance_request_id,
+            mobile_purchase: p.mobile_purchase,
           });
+        else p.mobile_wallet_id = ensureMobileWallet(this, p.mobile_wallet_id);
         const wallet =
           p.mobile_wallet_id &&
           this.one(
-            "SELECT w.id,b.name AS provider FROM mobile_wallets w JOIN brands b ON b.id=w.brand_id WHERE w.id=?",
+            "SELECT w.id,w.balance,w.cost_balance,b.name AS provider FROM mobile_wallets w JOIN brands b ON b.id=w.brand_id WHERE w.id=?",
             p.mobile_wallet_id,
           );
         if (!wallet)
@@ -536,7 +573,28 @@ export class StoreService {
             "Enter a customer price greater than zero for this package.",
           );
         p.brand = wallet.provider;
-        p.purchase_price = 0;
+        const loadPurchase =
+          p.service_type === "easyload" &&
+          p.mobile_purchase &&
+          "selling_price" in p.mobile_purchase
+            ? p.mobile_purchase
+            : undefined;
+        if (loadPurchase?.selling_price) {
+          p.purchase_price = loadPurchase.purchase_price;
+          p.selling_price = loadPurchase.selling_price;
+        } else if (p.service_type === "easyload" && existingProduct) {
+          p.purchase_price = existingProduct.purchase_price;
+          p.selling_price = existingProduct.selling_price;
+        } else
+          p.purchase_price = wallet.balance
+            ? V.money.parse(
+                V.prorate(
+                  wallet.cost_balance,
+                  isVariableMobileService(p) ? 10_000 : p.service_debit || 0,
+                  wallet.balance,
+                ),
+              )
+            : 0;
         p.min_stock = 0;
         p.expiry_tracking = false;
         p.packet_size = 0;
@@ -755,9 +813,21 @@ export class StoreService {
       return productId;
     })();
   }
+  private assertPurchaseRequestActive(requestId: string) {
+    if (
+      this.one(
+        "SELECT 1 FROM operation_requests WHERE operation='deleted_purchase' AND request_id=?",
+        requestId,
+      )
+    )
+      throw new Error(
+        "This purchase was permanently deleted. Start a new purchase.",
+      );
+  }
   purchaseProduct(payload: unknown) {
     this.requireAdmin();
     const p = V.productPurchase.parse(payload);
+    this.assertPurchaseRequestActive(p.purchase.request_id);
     const fingerprint = createHash("sha256")
       .update(JSON.stringify(p))
       .digest("hex");
@@ -769,10 +839,7 @@ export class StoreService {
       let productId: number;
       let purchaseId: number;
       if (existing) {
-        const items = this.all(
-          "SELECT product_id FROM purchase_items WHERE purchase_id=?",
-          existing.id,
-        );
+        const items = this.purchaseDetail(existing.id).items as Row[];
         const recorded = this.one(
           "SELECT details FROM audit_logs WHERE action='product_purchase_completed' AND json_extract(details,'$.purchase_id')=? ORDER BY id DESC LIMIT 1",
           existing.id,
@@ -812,7 +879,7 @@ export class StoreService {
         });
       }
       const summary = this.one(
-        "SELECT p.id AS purchase_id,p.invoice,s.name AS supplier_name,p.total,p.paid,(p.total-p.paid) AS unpaid FROM purchases p JOIN suppliers s ON s.id=p.supplier_id WHERE p.id=?",
+        "SELECT p.id AS purchase_id,p.invoice,COALESCE(s.name,p.supplier_name) AS supplier_name,p.total,p.paid,(p.total-p.paid) AS unpaid FROM purchases p LEFT JOIN suppliers s ON s.id=p.supplier_id WHERE p.id=?",
         purchaseId,
       );
       return { product_id: productId, ...summary };
@@ -821,6 +888,7 @@ export class StoreService {
   receiveStock(payload: unknown) {
     this.requireAdmin();
     const p = V.receivedPurchase.parse(payload);
+    this.assertPurchaseRequestActive(p.request_id);
     const fingerprint = createHash("sha256")
       .update(JSON.stringify(p))
       .digest("hex");
@@ -832,10 +900,7 @@ export class StoreService {
       let productIds: number[];
       let purchaseId: number;
       if (existing) {
-        const items = this.all(
-          "SELECT product_id FROM purchase_items WHERE purchase_id=? ORDER BY id",
-          existing.id,
-        );
+        const items = this.purchaseDetail(existing.id).items as Row[];
         const recorded = this.one(
           "SELECT details FROM audit_logs WHERE action='stock_receipt_completed' AND json_extract(details,'$.purchase_id')=? ORDER BY id DESC LIMIT 1",
           existing.id,
@@ -954,7 +1019,12 @@ export class StoreService {
         "SELECT * FROM products WHERE id=? AND active=1",
         p.product_id,
       );
-      if (!item || !product || product.unit_id !== item.unit_id)
+      if (
+        !item ||
+        !product ||
+        product.unit_id !== item.unit_id ||
+        !!item.service_value !== isMobileService(product)
+      )
         throw new Error(
           "Choose an active product with the same selling unit as this purchase line.",
         );
@@ -971,9 +1041,45 @@ export class StoreService {
       return this.purchaseDetail(p.purchase_id);
     })();
   }
+  private validatePurchaseService(
+    product: Row,
+    item: {
+      quantity: number;
+      service_value?: number;
+      expiry_date: string | null;
+      total_cost?: number;
+      batch_number: string;
+    },
+  ) {
+    const mobile =
+      isMobileService(product) || isMobileServiceCategory(product.category);
+    if (mobile) {
+      if (
+        product.unit !== "Service" ||
+        item.quantity !== 1000 ||
+        !item.service_value
+      )
+        throw new Error(
+          "Mobile purchases require one service entry and a selling price / load value greater than zero.",
+        );
+      if (
+        item.expiry_date ||
+        item.batch_number ||
+        item.total_cost !== undefined
+      )
+        throw new Error(
+          "Mobile load purchases use a money balance without a physical batch or expiry date.",
+        );
+    } else if (item.service_value !== undefined)
+      throw new Error(
+        "Load value can only be entered for a mobile service purchase.",
+      );
+    return mobile;
+  }
   savePurchase(payload: unknown) {
     this.requireAdmin();
     const p = V.receivedPurchase.parse(payload);
+    this.assertPurchaseRequestActive(p.request_id);
     const fingerprint = createHash("sha256")
       .update(JSON.stringify(p))
       .digest("hex");
@@ -1019,12 +1125,15 @@ export class StoreService {
             );
         if (!product?.active || !product.category || !product.unit)
           throw new Error("Product, category or selling unit unavailable.");
+        const mobile = this.validatePurchaseService(product, item);
         if (
-          isMobileService(product) ||
-          isMobileServiceCategory(product.category)
+          mobile &&
+          item.product &&
+          (item.product.mobile_purchase ||
+            item.product.mobile_balance !== undefined)
         )
           throw new Error(
-            "Mobile services cannot be received as physical stock. Use Mobile balances.",
+            "Enter load on the purchase line. It is credited only when this bill is added to inventory.",
           );
         if (!validSellingQuantity(item.quantity, product.unit))
           throw new Error(
@@ -1109,6 +1218,7 @@ export class StoreService {
           total: item.total_cost ?? V.rounded(unitCost, item.quantity),
           batch_number: item.batch_number,
           expiry_date: item.expiry_date,
+          ...(mobile ? { service_value: item.service_value } : {}),
         };
       });
       const total = V.money.parse(
@@ -1189,6 +1299,7 @@ export class StoreService {
           throw new Error(
             "A purchased product's selling unit has changed. Restore its original unit before adding this purchase to inventory.",
           );
+        this.validatePurchaseService(product, item);
         if (isChickenCategory(product.category) && product.unit !== "Kilogram")
           throw new Error(
             "Chicken products must use Kilogram as their selling unit.",
@@ -1217,13 +1328,24 @@ export class StoreService {
   }
   purchaseDetail(id: number): Row {
     const purchase = this.one(
-      "SELECT p.*,s.name AS supplier FROM purchases p JOIN suppliers s ON s.id=p.supplier_id WHERE p.id=?",
+      "SELECT p.*,COALESCE(s.name,NULLIF(p.supplier_name,''),'Deleted supplier') AS supplier FROM purchases p LEFT JOIN suppliers s ON s.id=p.supplier_id WHERE p.id=?",
       id,
     );
     if (!purchase) throw new Error("Purchase invoice not found.");
     const stocked = this.all(
-      "SELECT i.*,i.product_name AS product,i.unit_name AS unit,b.batch_number,b.expiry_date FROM purchase_items i JOIN product_batches b ON b.id=i.batch_id WHERE i.purchase_id=? ORDER BY i.id",
+      `
+      SELECT i.id,i.purchase_id,i.product_id,i.batch_id,i.quantity,i.unit_cost,i.total,
+        i.product_name AS product,i.unit_name AS unit,i.line_index,0 AS service_value,b.batch_number,b.expiry_date
+      FROM purchase_items i JOIN product_batches b ON b.id=i.batch_id WHERE i.purchase_id=?
+      UNION ALL
+      SELECT m.id,m.purchase_id,m.product_id,NULL,m.quantity,m.unit_cost,m.total,
+        m.product_name,m.unit_name,m.line_index,m.service_value,'',NULL
+      FROM mobile_purchase_items m WHERE m.purchase_id=? ORDER BY line_index`,
       id,
+      id,
+    );
+    const stockedByLine = new Map(
+      stocked.map((item) => [item.line_index, item]),
     );
     const document = this.one(
       "SELECT data FROM purchase_documents WHERE purchase_id=?",
@@ -1233,7 +1355,7 @@ export class StoreService {
     const items = saved
       ? (saved.items as Row[]).map((item, index) => ({
           ...item,
-          ...stocked[index],
+          ...stockedByLine.get(index),
           product: item.product,
           unit: item.unit,
           resolved_product_id: saved.resolved_product_ids?.[index] ?? null,
@@ -1248,6 +1370,14 @@ export class StoreService {
     for (const [index, item] of items.entries()) {
       const lineTotal =
         item.total_cost ?? V.rounded(item.unit_cost, item.quantity);
+      const product = this.one(
+        "SELECT p.*,u.name AS unit,c.name AS category FROM products p JOIN units u ON u.id=p.unit_id JOIN categories c ON c.id=p.category_id WHERE p.id=?",
+        item.product_id,
+      );
+      if (this.validatePurchaseService(product, item)) {
+        receiveMobilePurchase(this, purchase, item, index);
+        continue;
+      }
       const batch = Number(
         this.run(
           "INSERT INTO product_batches(product_id,purchase_id,batch_number,purchase_date,expiry_date,received,remaining,unit_cost,supplier_id,cost_remaining) VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -1264,7 +1394,7 @@ export class StoreService {
         ).lastInsertRowid,
       );
       this.run(
-        "INSERT INTO purchase_items(purchase_id,product_id,batch_id,quantity,unit_cost,total,product_name,unit_name) VALUES(?,?,?,?,?,?,?,?)",
+        "INSERT INTO purchase_items(purchase_id,product_id,batch_id,quantity,unit_cost,total,product_name,unit_name,line_index) VALUES(?,?,?,?,?,?,?,?,?)",
         purchase.id,
         item.product_id,
         batch,
@@ -1276,6 +1406,7 @@ export class StoreService {
           "SELECT u.name FROM products p JOIN units u ON u.id=p.unit_id WHERE p.id=?",
           item.product_id,
         ).name,
+        index,
       );
       this.run(
         "UPDATE products SET purchase_price=? WHERE id=?",
@@ -1326,6 +1457,7 @@ export class StoreService {
   completePurchase(payload: unknown) {
     this.requireAdmin();
     const p = V.purchase.parse(payload);
+    this.assertPurchaseRequestActive(p.request_id);
     const fingerprint = this.fingerprint(p);
     return this.db.transaction(() => {
       const existing = this.one(
@@ -1348,10 +1480,7 @@ export class StoreService {
           item.product_id,
         );
         if (!product) throw new Error("Product unavailable.");
-        if (isMobileService(product))
-          throw new Error(
-            "Mobile services cannot be purchased as physical stock. Use Mobile balances.",
-          );
+        this.validatePurchaseService(product, item);
         if (!validSellingQuantity(item.quantity, product.unit))
           throw new Error(
             `${product.name}: ${sellingQuantityError(product.unit)}`,
@@ -1680,14 +1809,14 @@ export class StoreService {
   }
   saleDetail(id: number): Row {
     const sale = this.one(
-      "SELECT s.*,u.name AS cashier,u.username AS cashier_username,c.name AS customer FROM sales s JOIN users u ON u.id=s.user_id LEFT JOIN customers c ON c.id=s.customer_id WHERE s.id=?",
+      "SELECT s.*,u.name AS cashier,u.username AS cashier_username,COALESCE(c.name,NULLIF(s.customer_name,'')) AS customer FROM sales s JOIN users u ON u.id=s.user_id LEFT JOIN customers c ON c.id=s.customer_id WHERE s.id=?",
       id,
     );
     if (!sale) throw new Error("Invoice not found.");
     return {
       ...sale,
       items: this.all(
-        "SELECT i.*,CASE WHEN i.unit_name<>'' THEN i.unit_name ELSE u.name END AS unit FROM sale_items i JOIN products p ON p.id=i.product_id JOIN units u ON u.id=p.unit_id WHERE i.sale_id=?",
+        "SELECT i.*,CASE WHEN i.unit_name<>'' THEN i.unit_name ELSE u.name END AS unit FROM sale_items i LEFT JOIN products p ON p.id=i.product_id LEFT JOIN units u ON u.id=p.unit_id WHERE i.sale_id=?",
         id,
       ),
       returns: this.all("SELECT * FROM sale_returns WHERE sale_id=?", id),
@@ -1735,12 +1864,17 @@ export class StoreService {
           throw new Error(
             "Mobile services have no physical stock. Only confirm a provider balance refund when the provider has actually reversed the service.",
           );
+        if (!original.product_id && !original.service_type && item.restock)
+          throw new Error(
+            "This product was permanently deleted. Refund without restocking, or add a new product separately.",
+          );
         const cumulative = original.returned + item.quantity;
         const refund =
           V.prorate(original.total, cumulative, original.quantity) -
           V.prorate(original.total, original.returned, original.quantity);
         const cost =
-          original.service_type && !item.restore_mobile_balance
+          (!original.product_id && !original.service_type) ||
+          (original.service_type && !item.restore_mobile_balance)
             ? 0
             : V.prorate(original.cost, cumulative, original.quantity) -
               V.prorate(original.cost, original.returned, original.quantity);
@@ -1780,7 +1914,7 @@ export class StoreService {
       );
       for (const line of lines) {
         const original = line.original;
-        if (original.service_type) {
+        if (original.service_type || !original.product_id) {
           const returnItemId = Number(
             this.run(
               "INSERT INTO sale_return_items(return_id,sale_item_id,quantity,refund,cost,restock,batch_id) VALUES(?,?,?,?,?,0,NULL)",
@@ -1796,7 +1930,7 @@ export class StoreService {
             line.quantity,
             original.id,
           );
-          if (line.restore_mobile_balance)
+          if (original.service_type && line.restore_mobile_balance)
             refundMobileBalance(
               this,
               original,
@@ -1865,13 +1999,14 @@ export class StoreService {
         );
       if (cashRefund)
         this.run(
-          "INSERT INTO payments(kind,customer_id,sale_id,amount,payment_method,note,user_id) VALUES('refund',?,?,?,?,?,?)",
+          "INSERT INTO payments(kind,customer_id,sale_id,amount,payment_method,note,user_id,party_name) VALUES('refund',?,?,?,?,?,?,?)",
           sale.customer_id,
           sale.id,
           cashRefund,
           p.payment_method,
           invoice,
           this.user!.id,
+          sale.customer || "",
         );
       this.cash(-cashRefund, "refund", invoice, p.payment_method);
       this.audit("sale_return", { id: returnId, total });
@@ -1891,14 +2026,16 @@ export class StoreService {
     ).total;
     const batches = this.batches();
     const products = this.products();
+    const purchases = this.one(`SELECT COALESCE(SUM(total),0) AS total,
+      COALESCE(SUM(CASE WHEN date=date('now','localtime') THEN total ELSE 0 END),0) AS today
+      FROM purchases`);
     return {
       sales: sales.total - refunds.total,
       expiry_days: this.settings().expiry_days,
       backup_configured: !!this.settings().backup_directory,
       sale_count: sales.count,
-      purchases: this.one(
-        "SELECT COALESCE(SUM(total),0) AS total FROM purchases WHERE date=date('now','localtime')",
-      ).total,
+      purchases: purchases.total,
+      purchases_today: purchases.today,
       expenses,
       products: products.filter((p) => p.active).length,
       stocked_products: products.filter((p) => p.active && p.sellable_stock > 0)
@@ -1942,7 +2079,7 @@ export class StoreService {
         "SELECT strftime('%Y-%m',created_at) AS date,SUM(amount) AS sales FROM (SELECT created_at,total AS amount FROM sales UNION ALL SELECT created_at,-total FROM sale_returns) WHERE created_at>=date('now','localtime','start of month','-11 months') GROUP BY strftime('%Y-%m',created_at) ORDER BY date",
       ),
       top: this.all(
-        "SELECT i.product_name,SUM((i.quantity-i.returned)*i.units_per_sale) AS quantity,SUM(i.total)-COALESCE((SELECT SUM(ri.refund) FROM sale_return_items ri JOIN sale_items si ON si.id=ri.sale_item_id WHERE si.product_id=i.product_id),0) AS revenue FROM sale_items i GROUP BY i.product_id ORDER BY quantity DESC LIMIT 5",
+        "SELECT i.product_name,SUM((i.quantity-i.returned)*i.units_per_sale) AS quantity,SUM(i.total)-COALESCE((SELECT SUM(ri.refund) FROM sale_return_items ri JOIN sale_items si ON si.id=ri.sale_item_id WHERE COALESCE(si.product_id,si.product_reference)=COALESCE(i.product_id,i.product_reference)),0) AS revenue FROM sale_items i GROUP BY COALESCE(i.product_id,i.product_reference) ORDER BY quantity DESC LIMIT 5",
       ),
     };
   }
@@ -2114,7 +2251,7 @@ export class StoreService {
       to,
       ...profit,
       cash_available: cash.available,
-      register_open: !!cash.session,
+      register_open: true,
       customer_balance: this.one(
         "SELECT COALESCE(SUM(balance),0) AS total FROM customers",
       ).total,
@@ -2133,6 +2270,15 @@ export class StoreService {
     const session = this.one(
       "SELECT * FROM cash_sessions WHERE closed_at IS NULL",
     );
+    const lastClosed = session
+      ? null
+      : this.one(
+          "SELECT closing FROM cash_sessions WHERE closed_at IS NOT NULL ORDER BY id DESC LIMIT 1",
+        );
+    const today = this.one(`SELECT
+      COALESCE(SUM(CASE WHEN amount>0 THEN amount ELSE 0 END),0) AS received,
+      COALESCE(SUM(CASE WHEN amount<0 THEN -amount ELSE 0 END),0) AS paid
+      FROM cash_movements WHERE date(created_at)=date('now','localtime')`);
     return {
       session: session || null,
       available: session
@@ -2141,13 +2287,12 @@ export class StoreService {
             "SELECT COALESCE(SUM(amount),0) AS total FROM cash_movements WHERE session_id=?",
             session.id,
           ).total
-        : 0,
-      movements: session
-        ? this.all(
-            "SELECT * FROM cash_movements WHERE session_id=? ORDER BY id DESC",
-            session.id,
-          )
-        : [],
+        : (lastClosed?.closing ?? 0),
+      received_today: today.received,
+      paid_today: today.paid,
+      movements: this.all(
+        "SELECT m.*,u.name AS recorded_by FROM cash_movements m JOIN users u ON u.id=m.user_id ORDER BY m.id DESC LIMIT 1000",
+      ),
       history: this.all(
         "SELECT c.*,u.name AS cashier FROM cash_sessions c JOIN users u ON u.id=c.user_id ORDER BY c.id DESC LIMIT 30",
       ),
@@ -2446,12 +2591,12 @@ export class StoreService {
     switch (p.type) {
       case "sales":
         return this.all(
-          `SELECT s.invoice,s.created_at,u.name AS cashier,c.name AS customer,s.total,${p.finance_token ? "s.cost,(s.total-s.cost) AS gross_profit," : ""}s.paid,s.payment_method FROM sales s JOIN users u ON u.id=s.user_id LEFT JOIN customers c ON c.id=s.customer_id WHERE date(s.created_at) BETWEEN ? AND ? ORDER BY s.id DESC`,
+          `SELECT s.invoice,s.created_at,u.name AS cashier,COALESCE(c.name,NULLIF(s.customer_name,'')) AS customer,s.total,${p.finance_token ? "s.cost,(s.total-s.cost) AS gross_profit," : ""}s.paid,s.payment_method FROM sales s JOIN users u ON u.id=s.user_id LEFT JOIN customers c ON c.id=s.customer_id WHERE date(s.created_at) BETWEEN ? AND ? ORDER BY s.id DESC`,
           ...range,
         );
       case "purchases":
         return this.all(
-          "SELECT p.invoice,p.date,s.name AS supplier,p.total,p.paid,(p.total-p.paid) AS credit,p.payment_method FROM purchases p JOIN suppliers s ON s.id=p.supplier_id WHERE p.date BETWEEN ? AND ? ORDER BY p.id DESC",
+          "SELECT p.invoice,p.date,COALESCE(s.name,NULLIF(p.supplier_name,''),'Deleted supplier') AS supplier,p.total,p.paid,(p.total-p.paid) AS credit,p.payment_method FROM purchases p LEFT JOIN suppliers s ON s.id=p.supplier_id WHERE p.date BETWEEN ? AND ? ORDER BY p.id DESC",
           ...range,
         );
       case "expenses":
@@ -2503,7 +2648,7 @@ export class StoreService {
       case "damage":
       case "movements":
         return this.all(
-          `SELECT m.created_at,p.name || COALESCE((SELECT ' · ' || br.name FROM brands br WHERE br.id=p.brand_id),'') AS product,b.batch_number,m.quantity,m.type,m.reference,m.note FROM inventory_movements m JOIN products p ON p.id=m.product_id JOIN product_batches b ON b.id=m.batch_id WHERE date(m.created_at) BETWEEN ? AND ? ${p.type === "damage" ? "AND m.type IN ('damage','wastage','expired')" : ""} ORDER BY m.id DESC`,
+          `SELECT m.created_at,COALESCE(p.name,m.product_name) || COALESCE((SELECT ' · ' || br.name FROM brands br WHERE br.id=p.brand_id),'') AS product,b.batch_number,m.quantity,m.type,m.reference,m.note FROM inventory_movements m LEFT JOIN products p ON p.id=m.product_id JOIN product_batches b ON b.id=m.batch_id WHERE date(m.created_at) BETWEEN ? AND ? ${p.type === "damage" ? "AND m.type IN ('damage','wastage','expired')" : ""} ORDER BY m.id DESC`,
           ...range,
         );
       case "customers":
@@ -2518,14 +2663,14 @@ export class StoreService {
         );
       case "cash":
         return this.all(
-          "SELECT opened_at,closed_at,opening,closing,expected,difference FROM cash_sessions WHERE date(opened_at) BETWEEN ? AND ? ORDER BY id DESC",
+          "SELECT m.created_at,m.type,m.reference,m.amount,u.name AS recorded_by FROM cash_movements m JOIN users u ON u.id=m.user_id WHERE date(m.created_at) BETWEEN ? AND ? ORDER BY m.id DESC",
           ...range,
         );
       case "customer-payments":
       case "supplier-payments": {
         const customer = p.type === "customer-payments";
         return this.all(
-          `SELECT COALESCE(NULLIF(p.date,''),date(p.created_at)) AS date,p.created_at,t.name,p.kind,p.amount,p.payment_method,p.note FROM payments p JOIN ${customer ? "customers" : "suppliers"} t ON t.id=p.${customer ? "customer" : "supplier"}_id WHERE COALESCE(NULLIF(p.date,''),date(p.created_at)) BETWEEN ? AND ? ORDER BY COALESCE(NULLIF(p.date,''),date(p.created_at)) DESC,p.id DESC`,
+          `SELECT COALESCE(NULLIF(p.date,''),date(p.created_at)) AS date,p.created_at,COALESCE(t.name,p.party_name) AS name,p.kind,p.amount,p.payment_method,p.note FROM payments p LEFT JOIN ${customer ? "customers" : "suppliers"} t ON t.id=p.${customer ? "customer" : "supplier"}_id WHERE p.kind IN (${customer ? "'customer','sale','refund'" : "'supplier','purchase'"}) AND COALESCE(NULLIF(p.date,''),date(p.created_at)) BETWEEN ? AND ? ORDER BY COALESCE(NULLIF(p.date,''),date(p.created_at)) DESC,p.id DESC`,
           ...range,
         );
       }
@@ -2541,14 +2686,14 @@ export class StoreService {
           p.type === "product-sales"
             ? "e.product_name"
             : p.type === "category-sales"
-              ? "c.name"
+              ? "COALESCE(c.name,e.category_name,'Deleted category')"
               : "u.name || ' (@' || u.username || ')'";
         return this.all(
           `WITH events AS (
-             SELECT i.product_id,i.product_name,s.user_id,i.quantity*i.units_per_sale AS quantity,i.total AS revenue,i.cost FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE date(s.created_at) BETWEEN ? AND ?
+             SELECT COALESCE(i.product_id,i.product_reference) AS product_key,i.product_id,i.product_name,i.category_reference,i.category_name,s.user_id,i.quantity*i.units_per_sale AS quantity,i.total AS revenue,i.cost FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE date(s.created_at) BETWEEN ? AND ?
              UNION ALL
-             SELECT i.product_id,i.product_name,s.user_id,-ri.quantity*i.units_per_sale,-ri.refund,-ri.cost FROM sale_return_items ri JOIN sale_returns r ON r.id=ri.return_id JOIN sale_items i ON i.id=ri.sale_item_id JOIN sales s ON s.id=i.sale_id WHERE date(r.created_at) BETWEEN ? AND ?
-           ) SELECT ${expression} AS name,SUM(e.quantity) AS quantity,SUM(e.revenue) AS revenue${p.finance_token ? ",SUM(e.cost) AS cost" : ""} FROM events e JOIN products p ON p.id=e.product_id JOIN categories c ON c.id=p.category_id JOIN users u ON u.id=e.user_id GROUP BY ${p.type === "product-sales" ? "e.product_id" : p.type === "category-sales" ? "c.id" : "u.id"} ORDER BY revenue DESC`,
+             SELECT COALESCE(i.product_id,i.product_reference) AS product_key,i.product_id,i.product_name,i.category_reference,i.category_name,s.user_id,-ri.quantity*i.units_per_sale,-ri.refund,-ri.cost FROM sale_return_items ri JOIN sale_returns r ON r.id=ri.return_id JOIN sale_items i ON i.id=ri.sale_item_id JOIN sales s ON s.id=i.sale_id WHERE date(r.created_at) BETWEEN ? AND ?
+           ) SELECT ${expression} AS name,SUM(e.quantity) AS quantity,SUM(e.revenue) AS revenue${p.finance_token ? ",SUM(e.cost) AS cost" : ""} FROM events e LEFT JOIN products p ON p.id=e.product_id LEFT JOIN categories c ON c.id=COALESCE(p.category_id,e.category_reference) AND (p.id IS NOT NULL OR c.name=e.category_name) JOIN users u ON u.id=e.user_id GROUP BY ${p.type === "product-sales" ? "e.product_key" : p.type === "category-sales" ? "COALESCE(c.id,'deleted:' || e.category_reference || ':' || e.category_name)" : "u.id"} ORDER BY revenue DESC`,
           ...range,
           ...range,
         );
@@ -2601,12 +2746,12 @@ export class StoreService {
     const alias = sales ? "s" : "p";
     const join = sales
       ? "sales s JOIN users u ON u.id=s.user_id LEFT JOIN customers c ON c.id=s.customer_id"
-      : "purchases p JOIN suppliers t ON t.id=p.supplier_id";
+      : "purchases p LEFT JOIN suppliers t ON t.id=p.supplier_id";
     const conditions: string[] = [];
     const values: (string | number)[] = [];
     if (p.search) {
       conditions.push(
-        `instr(lower(${sales ? "s.invoice || ' ' || COALESCE(c.name,'Walk-in')" : "p.invoice || ' ' || t.name || ' ' || p.reference"}),lower(?))>0`,
+        `instr(lower(${sales ? "s.invoice || ' ' || COALESCE(c.name,NULLIF(s.customer_name,''),'Walk-in')" : "p.invoice || ' ' || COALESCE(t.name,p.supplier_name) || ' ' || p.reference"}),lower(?))>0`,
       );
       values.push(p.search);
     }
@@ -2638,7 +2783,7 @@ export class StoreService {
     ).n;
     const page = Math.min(p.page, Math.max(1, Math.ceil(total / p.page_size)));
     const rows = this.all(
-      `SELECT ${alias}.*,${sales ? "u.name AS cashier,u.username AS cashier_username,c.name AS customer" : "t.name AS supplier"} FROM ${join}${where} ORDER BY ${alias}.id DESC LIMIT ? OFFSET ?`,
+      `SELECT ${alias}.*,${sales ? "u.name AS cashier,u.username AS cashier_username,COALESCE(c.name,NULLIF(s.customer_name,'')) AS customer" : "COALESCE(t.name,NULLIF(p.supplier_name,''),'Deleted supplier') AS supplier"} FROM ${join}${where} ORDER BY ${alias}.id DESC LIMIT ? OFFSET ?`,
       ...values,
       p.page_size,
       (page - 1) * p.page_size,
@@ -2693,6 +2838,18 @@ export class StoreService {
         if (this.financeAccess?.token === p.token) this.financeAccess = null;
         return;
       }
+      case "delete.preview":
+        return deletePreview(this, payload);
+      case "product.delete":
+      case "purchase.delete":
+      case "customer.delete":
+      case "supplier.delete":
+        return deleteRecord(
+          this,
+          action.split(".")[0] as
+            "product" | "purchase" | "customer" | "supplier",
+          payload,
+        );
       case "category.delete": {
         this.requireAdmin();
         const p = V.id.parse(payload);
@@ -2744,9 +2901,7 @@ export class StoreService {
           customers: this.all(
             "SELECT id,name,phone FROM customers ORDER BY name",
           ),
-          register_open: !!this.one(
-            "SELECT id FROM cash_sessions WHERE closed_at IS NULL",
-          ),
+          register_open: true,
           settings: Object.fromEntries(
             Object.entries(this.settings()).filter(
               ([key]) => !key.includes("backup"),
@@ -2852,7 +3007,7 @@ export class StoreService {
         return this.resolvePurchaseProduct(payload);
       case "sales": {
         const rows = this.all(
-          "SELECT s.*,u.name AS cashier,u.username AS cashier_username,c.name AS customer FROM sales s JOIN users u ON u.id=s.user_id LEFT JOIN customers c ON c.id=s.customer_id " +
+          "SELECT s.*,u.name AS cashier,u.username AS cashier_username,COALESCE(c.name,NULLIF(s.customer_name,'')) AS customer FROM sales s JOIN users u ON u.id=s.user_id LEFT JOIN customers c ON c.id=s.customer_id " +
             (this.user!.role === "admin" ? "" : "WHERE s.user_id=? ") +
             "ORDER BY s.id DESC",
           ...(this.user!.role === "admin" ? [] : [this.user!.id]),
@@ -2875,7 +3030,7 @@ export class StoreService {
       case "purchases":
         this.requireAdmin();
         return this.all(
-          "SELECT p.*,s.name AS supplier FROM purchases p JOIN suppliers s ON s.id=p.supplier_id ORDER BY p.id DESC",
+          "SELECT p.*,COALESCE(s.name,NULLIF(p.supplier_name,''),'Deleted supplier') AS supplier FROM purchases p LEFT JOIN suppliers s ON s.id=p.supplier_id ORDER BY p.id DESC",
         );
       case "purchase.detail": {
         this.requireAdmin();
@@ -2885,9 +3040,10 @@ export class StoreService {
       case "inventory":
         this.requireAdmin();
         return {
+          mobile_wallets: mobileWalletDetails(this).wallets,
           batches: this.batches(),
           movements: this.all(
-            "SELECT m.*,p.name || COALESCE((SELECT ' · ' || br.name FROM brands br WHERE br.id=p.brand_id),'') AS product,COALESCE((SELECT code FROM barcodes WHERE product_id=p.id LIMIT 1),'') AS barcode,b.batch_number FROM inventory_movements m JOIN products p ON p.id=m.product_id JOIN product_batches b ON b.id=m.batch_id ORDER BY m.id DESC LIMIT 1000",
+            "SELECT m.*,COALESCE(p.name,m.product_name) || COALESCE((SELECT ' · ' || br.name FROM brands br WHERE br.id=p.brand_id),'') AS product,COALESCE((SELECT code FROM barcodes WHERE product_id=p.id LIMIT 1),'') AS barcode,b.batch_number FROM inventory_movements m LEFT JOIN products p ON p.id=m.product_id JOIN product_batches b ON b.id=m.batch_id ORDER BY m.id DESC LIMIT 1000",
           ),
         };
       case "inventory.adjust": {
@@ -3128,44 +3284,42 @@ export class StoreService {
       }
       case "cash":
         return this.cashStatus();
-      case "cash.open": {
-        const p = z.object({ opening: V.money }).parse(payload);
-        return this.db.transaction(() => {
-          if (this.one("SELECT id FROM cash_sessions WHERE closed_at IS NULL"))
-            throw new Error("The cash register is already open.");
-          this.run(
-            "INSERT INTO cash_sessions(user_id,opening) VALUES(?,?)",
-            this.user!.id,
-            p.opening,
-          );
-          this.audit("cash_opened", p);
-        })();
-      }
-      case "cash.close": {
-        const p = z.object({ closing: V.money }).parse(payload);
-        return this.db.transaction(() => {
-          const status = this.cashStatus();
-          if (!status.session) throw new Error("Register is not open.");
-          this.run(
-            "UPDATE cash_sessions SET closing=?,expected=?,difference=?,closed_at=datetime('now','localtime') WHERE id=?",
-            p.closing,
-            status.available,
-            p.closing - status.available,
-            status.session.id,
-          );
-          this.audit("cash_closed", { ...p, expected: status.available });
-        })();
-      }
+      case "cash.add":
       case "cash.withdraw": {
         this.requireAdmin();
         const p = z
-          .object({ amount: V.money.refine((v) => v > 0), note: V.text })
+          .object({
+            amount: V.money.refine((v) => v > 0),
+            note: V.text,
+            request_id: z.string().uuid(),
+          })
           .parse(payload);
         return this.db.transaction(() => {
-          if (p.amount > this.cashStatus().available)
+          const operation =
+            action === "cash.add" ? "cash_added" : "cash_withdrawal";
+          const fingerprint = this.fingerprint(p);
+          if (
+            this.one(
+              "SELECT 1 FROM operation_requests WHERE operation=? AND request_id=?",
+              operation,
+              p.request_id,
+            )
+          ) {
+            this.checkRetry(operation, p.request_id, fingerprint);
+            return;
+          }
+          if (
+            action === "cash.withdraw" &&
+            p.amount > this.cashStatus().available
+          )
             throw new Error("Withdrawal exceeds available cash.");
-          this.cash(-p.amount, "withdrawal", p.note);
-          this.audit("cash_withdrawal", p);
+          this.cash(
+            action === "cash.add" ? p.amount : -p.amount,
+            action === "cash.add" ? "cash_added" : "withdrawal",
+            p.note,
+          );
+          this.audit(operation, p);
+          this.rememberRequest(operation, p.request_id, fingerprint);
         })();
       }
       case "held.list":

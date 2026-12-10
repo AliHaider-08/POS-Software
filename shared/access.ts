@@ -5,7 +5,6 @@ export const CASHIER_ACTIONS = new Set([
   "session.lock",
   "password.change",
   "catalog",
-  "cash.open",
   "sale.complete",
   "sale.detail",
   "receipt.print",

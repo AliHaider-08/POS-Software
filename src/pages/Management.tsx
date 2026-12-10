@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import {
   Plus,
-  Wallet,
   Pencil,
   Ban,
   Download,
@@ -17,13 +16,7 @@ import {
   HardDrive,
   Cloud,
   LockKeyhole,
-  Coins,
-  ArrowDown,
-  ArrowUp,
-  ArrowLeftRight,
   CalendarDays,
-  Calculator,
-  Tag,
   Database,
   Store,
   Users,
@@ -57,281 +50,15 @@ import {
 } from "../lib";
 import type { Row } from "../../shared/types";
 import PrivateFinances from "../components/PrivateFinances";
+import CashBook from "../components/CashBook";
 import DeviceSettings from "../components/DeviceSettings";
 import { RecoverySettings } from "../components/AccountRecovery";
 import BackupProtection from "../components/BackupProtection";
 import { PrivacyPasswordSettings } from "../components/PrivacyPassword";
 export function ExpensesCash() {
-  const { data: cash, error, loading } = useData("cash");
-  const user = useApp((s) => s.user);
-  const [tab, setTab] = useState(
-    user?.role === "cashier" ? "cash" : "expenses",
-  );
-  const [cashAction, setCashAction] = useState("");
-  return (
-    <div className="expenses-cash-page">
-      <div className="expenses-page-heading">
-        <span className="expenses-heading-icon">
-          <Wallet aria-hidden="true" />
-        </span>
-        <PageHeading
-          title="Expenses & cash"
-          subtitle="Keep track of your spending and reconcile your daily cash register."
-          actions={
-            <div
-              className={`cash-register-control ${cash?.session ? "is-open" : "is-closed"}`}
-            >
-              <span className="date-chip">
-                <Calculator aria-hidden="true" />
-                {cash?.session ? "Register open" : "Register closed"}
-              </span>
-              {cash?.session ? (
-                <button
-                  className="btn primary"
-                  onClick={() => setCashAction("close")}
-                >
-                  Close register
-                </button>
-              ) : (
-                <button
-                  className="btn primary"
-                  onClick={() => setCashAction("open")}
-                >
-                  <Plus size={16} />
-                  Open register
-                </button>
-              )}
-            </div>
-          }
-        />
-      </div>
-      <div className="stats-grid compact-stats cash-summary">
-        <div className="stat-card cash-available">
-          <div>
-            <span>Cash available</span>
-            <Wallet size={20} />
-          </div>
-          <h2>{money(cash?.available)}</h2>
-          <p>
-            {cash?.session
-              ? "Current register session"
-              : "Open the register to record cash"}
-          </p>
-        </div>
-        <div className="stat-card cash-opening">
-          <div>
-            <span>Opening cash</span>
-            <Coins size={20} aria-hidden="true" />
-          </div>
-          <h2>{money(cash?.session?.opening)}</h2>
-          <p>{cash?.session?.opened_at || "No open session"}</p>
-        </div>
-        <div className="stat-card cash-received">
-          <div>
-            <span>Cash received</span>
-            <ArrowDown size={20} aria-hidden="true" />
-          </div>
-          <h2>
-            {money(
-              cash?.movements
-                .filter((m: Row) => m.amount > 0)
-                .reduce((s: number, m: Row) => s + m.amount, 0),
-            )}
-          </h2>
-          <p>Sales, collections & udhar received</p>
-        </div>
-        <div className="stat-card cash-paid-out">
-          <div>
-            <span>Cash paid out</span>
-            <ArrowUp size={20} aria-hidden="true" />
-          </div>
-          <h2>
-            {money(
-              -cash?.movements
-                .filter((m: Row) => m.amount < 0)
-                .reduce((s: number, m: Row) => s + m.amount, 0),
-            )}
-          </h2>
-          <p>Stock, expenses, refunds & udhar paid</p>
-        </div>
-      </div>
-      <div className="tabs cash-tabs">
-        {user?.role === "admin" && (
-          <button
-            className={tab === "expenses" ? "active" : ""}
-            onClick={() => setTab("expenses")}
-          >
-            <Tag size={17} aria-hidden="true" />
-            Expenses
-          </button>
-        )}
-        <button
-          className={tab === "cash" ? "active" : ""}
-          onClick={() => setTab("cash")}
-        >
-          <ArrowLeftRight size={17} aria-hidden="true" />
-          Cash movements
-        </button>
-        <button
-          className={tab === "sessions" ? "active" : ""}
-          onClick={() => setTab("sessions")}
-        >
-          <CalendarDays size={17} aria-hidden="true" />
-          Register history
-        </button>
-      </div>
-      {tab === "expenses" && user?.role === "admin" ? (
-        <Expenses />
-      ) : (
-        <State loading={loading} error={error}>
-          <Section
-            title={tab === "cash" ? "Cash movements" : "Cash register history"}
-            icon={
-              tab === "cash" ? (
-                <ArrowLeftRight aria-hidden="true" />
-              ) : (
-                <CalendarDays aria-hidden="true" />
-              )
-            }
-            actions={
-              tab === "cash" && user?.role === "admin" && cash?.session ? (
-                <button
-                  className="btn"
-                  onClick={() => setCashAction("withdraw")}
-                >
-                  Record withdrawal
-                </button>
-              ) : null
-            }
-          >
-            {tab === "cash" ? (
-              <Table
-                rows={cash?.movements || []}
-                columns={[
-                  { key: "created_at", label: "Date & time" },
-                  {
-                    key: "type",
-                    label: "Type",
-                    render: (r) => <Badge>{r.type.replaceAll("_", " ")}</Badge>,
-                  },
-                  { key: "reference", label: "Reference" },
-                  {
-                    key: "amount",
-                    label: "Cash change",
-                    render: (r) => (
-                      <b
-                        className={
-                          r.amount >= 0 ? "success-text" : "danger-text"
-                        }
-                      >
-                        {r.amount > 0 ? "+" : ""}
-                        {money(r.amount)}
-                      </b>
-                    ),
-                  },
-                ]}
-              />
-            ) : (
-              <Table
-                rows={cash?.history || []}
-                columns={[
-                  { key: "opened_at", label: "Opened" },
-                  { key: "closed_at", label: "Closed" },
-                  { key: "cashier", label: "Cashier" },
-                  {
-                    key: "opening",
-                    label: "Opening",
-                    render: (r) => money(r.opening),
-                  },
-                  {
-                    key: "expected",
-                    label: "Expected",
-                    render: (r) =>
-                      r.expected === null ? "—" : money(r.expected),
-                  },
-                  {
-                    key: "closing",
-                    label: "Counted",
-                    render: (r) =>
-                      r.closing === null ? "—" : money(r.closing),
-                  },
-                  {
-                    key: "difference",
-                    label: "Difference",
-                    render: (r) =>
-                      r.difference === null ? (
-                        <Badge tone="green">Open</Badge>
-                      ) : (
-                        <b className={r.difference ? "danger-text" : ""}>
-                          {money(r.difference)}
-                        </b>
-                      ),
-                  },
-                ]}
-              />
-            )}
-          </Section>
-        </State>
-      )}
-      {cashAction && (
-        <Modal
-          title={
-            cashAction === "open"
-              ? "Open cash register"
-              : cashAction === "close"
-                ? "Close & reconcile register"
-                : "Record cash withdrawal"
-          }
-          onClose={() => setCashAction("")}
-        >
-          <Form
-            onCancel={() => setCashAction("")}
-            submit={cashAction === "close" ? "Close register" : "Confirm"}
-            onSubmit={async (f) => {
-              const value = paisa(f.get("amount"));
-              await perform(
-                `cash.${cashAction}`,
-                cashAction === "open"
-                  ? { opening: value }
-                  : cashAction === "close"
-                    ? { closing: value }
-                    : { amount: value, note: f.get("note") },
-                "Cash register updated",
-              );
-              setCashAction("");
-            }}
-          >
-            <div className="modal-body">
-              {cashAction === "close" && (
-                <p>
-                  Expected cash: <b>{money(cash?.available)}</b>. Count the
-                  drawer and enter the actual closing amount.
-                </p>
-              )}
-              <Field
-                label={
-                  cashAction === "open"
-                    ? "Opening float (PKR)"
-                    : cashAction === "close"
-                      ? "Counted closing cash (PKR)"
-                      : "Withdrawal amount (PKR)"
-                }
-                name="amount"
-                type="number"
-                step="0.01"
-                min="0"
-                required
-              />
-              {cashAction === "withdraw" && (
-                <Field label="Reason / description" name="note" required />
-              )}
-            </div>
-          </Form>
-        </Modal>
-      )}
-    </div>
-  );
+  return <CashBook expenses={<Expenses />} />;
 }
+
 function Expenses() {
   const { data: rows, error, loading } = useData<Row[]>("expenses");
   const { data: catalog } = useData("catalog");
@@ -511,7 +238,7 @@ const reports = [
   ["purchases", "Purchase records"],
   ["expenses", "Expense records"],
   ["payment-methods", "Payment methods"],
-  ["cash", "Cash registers"],
+  ["cash", "Cash movements"],
   ["stock", "Stock & valuation"],
   ["low-stock", "Low-stock products"],
   ["expired", "Expired products"],
@@ -1381,10 +1108,9 @@ function UserSettings() {
         <div className="info-banner">
           Each cashier signs in with their own username. Products, prices, stock
           and POS permissions come from this store. Cashier sales appear in the
-          admin dashboard and sales history under that cashier's account. The
-          Cashiers can open the register in POS with the starting cash. The
-          administrator manages register closing, withdrawals, purchases,
-          reports and settings.
+          admin dashboard and sales history under that cashier's account. Cash
+          payments are recorded automatically. The administrator manages cash
+          additions, withdrawals, purchases, reports and settings.
         </div>
         <State loading={loading} error={error}>
           <Table

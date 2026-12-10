@@ -47,10 +47,12 @@ import {
 } from "../lib";
 import type { Row } from "../../shared/types";
 import { displayDate } from "../../shared/display";
+import DeleteRecordDialog from "../components/DeleteRecordDialog";
 import ProductFormFields from "../components/ProductFormFields";
 import MobileWallets from "../components/MobileWallets";
 import {
   isMobileService,
+  isMobileServiceCategory,
   isVariableMobileService,
   mobileServiceAliases,
 } from "../../shared/mobile-services";
@@ -68,6 +70,7 @@ export function Products() {
   const [category, setCategory] = useState("");
   const [family, setFamily] = useState("");
   const [edit, setEdit] = useState<Row | null>(null);
+  const [remove, setRemove] = useState<Row | null>(null);
   const [label, setLabel] = useState<Row | null>(null);
   const [inactive, setInactive] = useState(false);
   const preferences = useApp((state) => state.preferences);
@@ -75,6 +78,12 @@ export function Products() {
     data?.categories.find((c: Row) => c.id === Number(edit?.category_id))
       ?.name || "",
   );
+  const mobileProduct =
+    isMobileService(edit) ||
+    isMobileServiceCategory(
+      data?.categories.find((c: Row) => c.id === Number(edit?.category_id))
+        ?.name,
+    );
   const barcode = String(edit?.barcode || "").trim();
   const existingItem =
     edit && !edit.id && data
@@ -421,30 +430,40 @@ export function Products() {
                       >
                         <Barcode size={20} />
                       </button>
-                      {!isChickenCategory(p.category) && (
-                        <button
-                          className="icon-btn"
-                          title={`Add subtype to ${p.family_name || p.name}`}
-                          onClick={() =>
-                            setEdit({
-                              name: p.family_name || p.name,
-                              family_name: p.family_name || p.name,
-                              category_id: p.category_id,
-                              brand: p.brand,
-                              unit_id: p.unit_id,
-                              service_type: p.service_type,
-                              mobile_wallet_id: p.mobile_wallet_id,
-                              service_debit: p.service_debit,
-                              service_variable_price: p.service_variable_price,
-                              expiry_tracking: !!p.expiry_tracking,
-                              adding_variant: true,
-                              opening_request_id: crypto.randomUUID(),
-                            })
-                          }
-                        >
-                          <Plus size={17} />
-                        </button>
-                      )}
+                      <button
+                        className="text-btn danger-text"
+                        aria-label={`Delete ${p.name}`}
+                        title="Delete permanently"
+                        onClick={() => setRemove(p)}
+                      >
+                        <Trash2 size={17} /> Delete
+                      </button>
+                      {!isChickenCategory(p.category) &&
+                        !isMobileService(p) && (
+                          <button
+                            className="icon-btn"
+                            title={`Add subtype to ${p.family_name || p.name}`}
+                            onClick={() =>
+                              setEdit({
+                                name: p.family_name || p.name,
+                                family_name: p.family_name || p.name,
+                                category_id: p.category_id,
+                                brand: p.brand,
+                                unit_id: p.unit_id,
+                                service_type: p.service_type,
+                                mobile_wallet_id: p.mobile_wallet_id,
+                                service_debit: p.service_debit,
+                                service_variable_price:
+                                  p.service_variable_price,
+                                expiry_tracking: !!p.expiry_tracking,
+                                adding_variant: true,
+                                opening_request_id: crypto.randomUUID(),
+                              })
+                            }
+                          >
+                            <Plus size={17} />
+                          </button>
+                        )}
                     </div>
                   ),
                 },
@@ -453,6 +472,13 @@ export function Products() {
           </Section>
         </State>
       </div>
+      {remove && (
+        <DeleteRecordDialog
+          entity="product"
+          id={remove.id}
+          onClose={() => setRemove(null)}
+        />
+      )}
       {edit && data && (
         <Modal
           title={
@@ -463,11 +489,13 @@ export function Products() {
                 : "Add product"
           }
           subtitle={
-            edit.id
-              ? "Manage product details. Receive additional stock in Inventory & Expiry."
-              : chickenProduct
-                ? "Choose a chicken product and enter its prices and stock in kilograms."
-                : "Choose a category, product and size. Then add its barcode, prices and opening stock."
+            mobileProduct
+              ? "Choose Easy Load and enter the purchase and selling prices."
+              : edit.id
+                ? "Manage product details. Receive additional stock in Inventory & Expiry."
+                : chickenProduct
+                  ? "Choose a chicken product and enter its prices and stock in kilograms."
+                  : "Choose a category, product and size. Then add its barcode, prices and opening stock."
           }
           onClose={() => {
             if (!addSupplier) setEdit(null);
@@ -478,11 +506,13 @@ export function Products() {
             onCancel={() => setEdit(null)}
             submitDisabled={!!duplicateBarcode || legacyChickenUnit}
             submit={
-              edit.id
-                ? "Save product"
-                : edit.adding_variant && !chickenProduct
-                  ? "Add subtype"
-                  : "Add product"
+              mobileProduct && !edit.id
+                ? "Save purchase"
+                : edit.id
+                  ? "Save product"
+                  : edit.adding_variant && !chickenProduct
+                    ? "Add subtype"
+                    : "Add product"
             }
             onSubmit={async (f) => {
               const quantity = edit.id ? 0 : scaled(f.get("quantity"));
@@ -530,6 +560,16 @@ export function Products() {
                       mobile_balance_request_id: String(
                         f.get("mobile_balance_request_id") || "",
                       ),
+                      mobile_purchase: {
+                        purchase_price: paisa(f.get("mobile_purchase_price")),
+                        ...(f.has("mobile_purchase_selling_price")
+                          ? {
+                              selling_price: paisa(
+                                f.get("mobile_purchase_selling_price"),
+                              ),
+                            }
+                          : { bonus: 0 }),
+                      },
                     }
                   : {}),
                 packet_size: Number(f.get("packet_size") || 0),
@@ -552,7 +592,59 @@ export function Products() {
                         : {}),
                     }
                   : undefined;
-              if (stock && (edit.stock_source || "purchase") === "purchase") {
+              const mobilePurchase = product.mobile_purchase;
+              if (
+                product.service_type === "easyload" &&
+                mobilePurchase &&
+                "selling_price" in mobilePurchase &&
+                mobilePurchase.selling_price > 0
+              ) {
+                const {
+                  id,
+                  mobile_balance,
+                  mobile_balance_expected,
+                  mobile_balance_request_id,
+                  mobile_purchase,
+                  ...details
+                } = { ...product, id: edit.id };
+                const result = await perform(
+                  "purchase.save",
+                  {
+                    supplier_id: Number(f.get("purchase_supplier_id")),
+                    date: f.get("purchase_date"),
+                    paid: paisa(f.get("purchase_paid")),
+                    payment_method: f.get("purchase_method"),
+                    reference: f.get("purchase_reference"),
+                    request_id: String(f.get("mobile_balance_request_id")),
+                    items: [
+                      {
+                        ...(id
+                          ? { product_id: id }
+                          : {
+                              product: {
+                                ...details,
+                                purchase_price: mobilePurchase.purchase_price,
+                                selling_price: mobilePurchase.selling_price,
+                              },
+                            }),
+                        quantity: 1000,
+                        unit_cost: mobilePurchase.purchase_price,
+                        service_value: mobilePurchase.selling_price,
+                        expiry_date: null,
+                      },
+                    ],
+                  },
+                  "Supplier purchase saved; awaiting inventory",
+                );
+                useApp
+                  .getState()
+                  .notify(
+                    `${result.invoice} saved. Open Purchases and choose Add to inventory to make this load available in POS.`,
+                  );
+              } else if (
+                stock &&
+                (edit.stock_source || "purchase") === "purchase"
+              ) {
                 const result = await perform(
                   "product.purchase",
                   {
@@ -976,6 +1068,7 @@ export function Parties({ kind }: { kind: "customer" | "supplier" }) {
   const { data: catalog } = useData("catalog");
   const [search, setSearch] = useState("");
   const [edit, setEdit] = useState<Row | null>(null);
+  const [remove, setRemove] = useState<Row | null>(null);
   const [payment, setPayment] = useState<Row | null>(null);
   const [ledger, setLedger] = useState<Row | null>(null);
   const Icon = kind === "customer" ? Users : ContactRound;
@@ -1119,6 +1212,14 @@ export function Parties({ kind }: { kind: "customer" | "supplier" }) {
                       >
                         <Pencil size={16} />
                       </button>
+                      <button
+                        className="text-btn danger-text"
+                        aria-label={`Delete ${r.name}`}
+                        title="Delete permanently"
+                        onClick={() => setRemove(r)}
+                      >
+                        <Trash2 size={17} /> Delete
+                      </button>
                     </div>
                   ),
                 },
@@ -1127,6 +1228,18 @@ export function Parties({ kind }: { kind: "customer" | "supplier" }) {
           )}
         </State>
       </Section>
+      {remove && (
+        <DeleteRecordDialog
+          key={`${kind}:${remove.id}`}
+          entity={kind}
+          id={remove.id}
+          onClose={() => setRemove(null)}
+          onDeleted={() => {
+            setLedger(null);
+            setPayment(null);
+          }}
+        />
+      )}
       {edit && (
         <Modal
           title={`${edit.id ? "Edit" : "Add"} ${kind}`}

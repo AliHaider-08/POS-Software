@@ -8,6 +8,7 @@ import {
   validMobileNumber,
   isVariableMobileService,
   defaultMobileWallet,
+  mobileServicePrice,
 } from "../shared/mobile-services";
 
 export function mobileWallets(s: StoreService) {
@@ -16,10 +17,99 @@ export function mobileWallets(s: StoreService) {
   );
 }
 
+/** Create an empty money account; receiving the supplier bill credits it later. */
+export function ensureMobileWallet(s: StoreService, walletId?: number | null) {
+  s.requireAdmin();
+  const selected = walletId
+    ? s.one("SELECT id FROM mobile_wallets WHERE id=?", walletId)
+    : defaultMobileWallet(mobileWallets(s));
+  if (walletId && !selected)
+    throw new Error("Mobile balance account not found.");
+  if (selected) return Number(selected.id);
+  s.run("INSERT OR IGNORE INTO brands(name) VALUES('Mobile Services')");
+  const brand = s.one(
+    "SELECT id FROM brands WHERE name='Mobile Services' COLLATE NOCASE",
+  );
+  return Number(
+    s.run(
+      "INSERT INTO mobile_wallets(brand_id,balance,cost_balance) VALUES(?,0,0)",
+      brand.id,
+    ).lastInsertRowid,
+  );
+}
+
+export function receiveMobilePurchase(
+  s: StoreService,
+  purchase: Row,
+  item: {
+    product_id: number;
+    quantity: number;
+    unit_cost: number;
+    service_value?: number;
+  },
+  lineIndex: number,
+) {
+  const product = s.one("SELECT * FROM products WHERE id=?", item.product_id);
+  const amount = V.money.parse(item.service_value);
+  const cost = V.money.parse(item.unit_cost);
+  const wallet = s.one(
+    "SELECT * FROM mobile_wallets WHERE id=?",
+    product.mobile_wallet_id,
+  );
+  if (!wallet || !amount || item.quantity !== 1000)
+    throw new Error(
+      "Choose a mobile account and enter the load received for this purchase.",
+    );
+  V.money.parse(wallet.balance + amount);
+  V.money.parse(wallet.cost_balance + cost);
+  s.run(
+    "UPDATE mobile_wallets SET balance=balance+?,cost_balance=cost_balance+? WHERE id=?",
+    amount,
+    cost,
+    wallet.id,
+  );
+  s.run(
+    "INSERT INTO mobile_purchase_items(purchase_id,product_id,wallet_id,line_index,quantity,unit_cost,total,service_value,product_name) VALUES(?,?,?,?,?,?,?,?,?)",
+    purchase.id,
+    item.product_id,
+    wallet.id,
+    lineIndex,
+    1000,
+    cost,
+    cost,
+    amount,
+    product.name,
+  );
+  const requestId = `purchase:${purchase.id}:${lineIndex}`;
+  const fingerprint = createHash("sha256")
+    .update(JSON.stringify(item))
+    .digest("hex");
+  s.run(
+    "INSERT INTO mobile_wallet_movements(wallet_id,amount,cost_change,kind,reference,note,request_id,fingerprint,user_id) VALUES(?,?,?,'topup',?,?,?,?,?)",
+    wallet.id,
+    amount,
+    cost,
+    purchase.invoice,
+    "Supplier purchase added to inventory",
+    requestId,
+    fingerprint,
+    s.user!.id,
+  );
+  if (product.service_type === "easyload")
+    s.run(
+      "UPDATE products SET purchase_price=?,selling_price=? WHERE id=?",
+      cost,
+      amount,
+      product.id,
+    );
+}
+
 export function mobileWalletDetails(s: StoreService) {
   s.requireAdmin();
   return {
-    wallets: mobileWallets(s),
+    wallets: s.all(
+      "SELECT w.id,w.balance,w.cost_balance,b.name AS provider FROM mobile_wallets w JOIN brands b ON b.id=w.brand_id ORDER BY b.name",
+    ),
     movements: s.all(`SELECT m.*,b.name AS provider,u.name AS recorded_by
     FROM mobile_wallet_movements m JOIN mobile_wallets w ON w.id=m.wallet_id
     JOIN brands b ON b.id=w.brand_id JOIN users u ON u.id=m.user_id ORDER BY m.id DESC LIMIT 100`),
@@ -149,7 +239,7 @@ export function prepareMobileSale(
   if (
     !canOverride &&
     isVariableMobileService(product) &&
-    item.unit_price !== debit
+    item.unit_price !== mobileServicePrice(product, debit)
   )
     throw new Error("Changing the service customer price requires permission.");
   if (
@@ -181,7 +271,7 @@ export function prepareMobileSale(
   };
 }
 
-/** Set the money stock entered in Add/Edit product without double-crediting retries. */
+/** Apply a balance correction and a load purchase without double-crediting retries. */
 export function configureProductMobileBalance(
   s: StoreService,
   payload: {
@@ -189,6 +279,11 @@ export function configureProductMobileBalance(
     mobile_balance?: number;
     mobile_balance_expected?: number;
     mobile_balance_request_id?: string;
+    mobile_purchase?: {
+      purchase_price: number;
+      selling_price?: number;
+      bonus?: number;
+    };
   },
 ) {
   s.requireAdmin();
@@ -249,27 +344,55 @@ export function configureProductMobileBalance(
   const delta = payload.mobile_balance - wallet.balance;
   const costDelta =
     delta < 0 ? -V.prorate(wallet.cost_balance, -delta, wallet.balance) : delta;
-  V.money.parse(wallet.cost_balance + costDelta);
+  const purchasePrice = payload.mobile_purchase?.purchase_price ?? 0;
+  const bonus = payload.mobile_purchase?.bonus ?? 0;
+  const received = V.money.parse(
+    payload.mobile_purchase?.selling_price ?? purchasePrice + bonus,
+  );
+  if (purchasePrice > 0 && received === 0)
+    throw new Error(
+      "Enter a selling price greater than zero for this load purchase.",
+    );
+  const purchaseNote = `Purchase price: PKR ${(purchasePrice / 100).toFixed(2)}; Selling price: PKR ${(received / 100).toFixed(2)}`;
+  const totalBalance = V.money.parse(payload.mobile_balance + received);
+  const purchaseOnly = delta === 0 && received > 0;
+  V.money.parse(wallet.cost_balance + costDelta + purchasePrice);
   s.run(
     "UPDATE mobile_wallets SET balance=?,cost_balance=cost_balance+? WHERE id=?",
-    payload.mobile_balance,
-    costDelta,
+    totalBalance,
+    costDelta + purchasePrice,
     selected.id,
   );
   s.run(
-    "INSERT INTO mobile_wallet_movements(wallet_id,amount,cost_change,kind,note,request_id,fingerprint,user_id) VALUES(?,?,?,'adjustment',?,?,?,?)",
+    "INSERT INTO mobile_wallet_movements(wallet_id,amount,cost_change,kind,note,request_id,fingerprint,user_id) VALUES(?,?,?,?,?,?,?,?)",
     selected.id,
-    delta,
-    costDelta,
-    `Total balance entered in product: ${payload.mobile_balance / 100}`,
+    purchaseOnly ? received : delta,
+    purchaseOnly ? purchasePrice : costDelta,
+    purchaseOnly ? "topup" : "adjustment",
+    purchaseOnly
+      ? purchaseNote
+      : `Total balance entered in product: ${payload.mobile_balance / 100}`,
     requestId,
     fingerprint,
     s.user!.id,
   );
+  if (received > 0 && !purchaseOnly)
+    s.run(
+      "INSERT INTO mobile_wallet_movements(wallet_id,amount,cost_change,kind,note,request_id,fingerprint,user_id) VALUES(?,?,?,'topup',?,?,?,?)",
+      selected.id,
+      received,
+      purchasePrice,
+      purchaseNote,
+      `product-purchase:${payload.mobile_balance_request_id}`,
+      fingerprint,
+      s.user!.id,
+    );
   s.audit("mobile_balance_set_from_product", {
     wallet_id: selected.id,
-    total: payload.mobile_balance,
+    total: totalBalance,
     change: delta,
+    purchase_price: purchasePrice,
+    selling_price: received,
   });
   return selected.id as number;
 }

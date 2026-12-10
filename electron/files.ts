@@ -91,6 +91,8 @@ export function validateBackup(filename: string) {
         )
         .all() as Row[];
       for (const { name } of tables) {
+        if (migration.version < 21 && name === "mobile_purchase_items")
+          continue;
         if (
           migration.version < 19 &&
           ["mobile_wallets", "mobile_wallet_movements"].includes(name)
@@ -151,6 +153,25 @@ export function validateBackup(filename: string) {
           expected.pragma(`table_info(${name})`) as Row[]
         ).filter(
           (column) =>
+            !(
+              migration.version < 22 &&
+              ((name === "sales" && column.name === "customer_name") ||
+                (name === "purchases" && column.name === "supplier_name") ||
+                (name === "payments" && column.name === "party_name") ||
+                (name === "inventory_movements" &&
+                  column.name === "product_name") ||
+                (name === "sale_items" &&
+                  [
+                    "product_reference",
+                    "category_reference",
+                    "category_name",
+                  ].includes(column.name)))
+            ) &&
+            !(
+              migration.version < 21 &&
+              name === "purchase_items" &&
+              column.name === "line_index"
+            ) &&
             !(
               migration.version < 20 &&
               name === "products" &&
@@ -254,7 +275,25 @@ export function validateBackup(filename: string) {
                   other.name === column.name &&
                   other.type === column.type &&
                   other.pk === column.pk &&
-                  other.notnull === column.notnull,
+                  (other.notnull === column.notnull ||
+                    (migration.version < 22 &&
+                      other.notnull === 1 &&
+                      column.notnull === 0 &&
+                      (([
+                        "product_batches",
+                        "purchase_items",
+                        "sale_items",
+                        "inventory_movements",
+                        "mobile_purchase_items",
+                      ].includes(name) &&
+                        column.name === "product_id") ||
+                        (name === "purchases" &&
+                          column.name === "supplier_id") ||
+                        ([
+                          "customer_credit_entries",
+                          "khata_collections",
+                        ].includes(name) &&
+                          column.name === "customer_id")))),
               ),
           )
         )
@@ -290,6 +329,7 @@ export function validateBackup(filename: string) {
                     .get(index.name) as Row
                 )?.sql
                   ?.trim()
+                  .replace(/"([a-z_][a-z_0-9]*)"/gi, "$1")
                   .replace(/\s+/g, " ")
                   .toLowerCase()
               : null,
@@ -362,8 +402,24 @@ export function validateBackup(filename: string) {
           "SELECT name,type,sql FROM sqlite_master WHERE type IN ('trigger','view')",
         )
         .all() as Row[];
-      const normalize = (sql: string) =>
-        sql.trim().replace(/\s+/g, " ").toLowerCase();
+      const normalize = (sql: string) => {
+        let normalized = sql
+          .trim()
+          .replace(/"([a-z_][a-z_0-9]*)"/gi, "$1")
+          .replace(/\s+/g, " ")
+          .toLowerCase();
+        if (migration.version < 22)
+          normalized = normalized
+            .replaceAll(
+              "b.product_id=new.product_id",
+              "b.product_id is new.product_id",
+            )
+            .replaceAll(
+              "i.product_id=b.product_id",
+              "i.product_id is b.product_id",
+            );
+        return normalized;
+      };
       if (
         objects.some(
           (o) =>

@@ -9,6 +9,17 @@ export const isVariableMobileService = (product: {
   service_variable_price?: number | boolean;
 }) => product.service_type === "easyload" || !!product.service_variable_price;
 
+/** Easy Load is sold at the amount entered; retain older package pricing. */
+export function mobileServicePrice(
+  product: { service_type?: string; selling_price?: number },
+  value: number,
+) {
+  if (!Number.isSafeInteger(value) || value < 0) return NaN;
+  if (product.service_type === "easyload") return value;
+  const rate = product.selling_price || 10_000;
+  return Number((BigInt(value) * BigInt(rate) + 5_000n) / 10_000n);
+}
+
 export function defaultMobileWallet<T extends Record<string, unknown>>(
   wallets: T[],
 ) {

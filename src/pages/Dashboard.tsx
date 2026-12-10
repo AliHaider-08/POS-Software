@@ -42,7 +42,14 @@ import { useState } from "react";
 import PrivateFinances from "../components/PrivateFinances";
 import dashboardCart from "../Images/dashboard-cart.png";
 export default function Dashboard() {
-  const { data: d, error, loading } = useData("dashboard");
+  const {
+    data: d,
+    error,
+    loading,
+  } = useData("dashboard", undefined, true, {
+    refreshOnFocus: true,
+    refreshIntervalMs: 30_000,
+  });
   const { user, navigate } = useApp();
   const [monthly, setMonthly] = useState(false);
   const [financeOpen, setFinanceOpen] = useState(false);
@@ -94,7 +101,7 @@ export default function Dashboard() {
             <div className="stats-grid dashboard-stats">
               {[
                 {
-                  label: "Total sales",
+                  label: "Today's sales",
                   value: money(d.sales),
                   detail: `${d.sale_count} ${d.sale_count === 1 ? "sale" : "sales"} today`,
                   icon: ShoppingCart,
@@ -104,7 +111,7 @@ export default function Dashboard() {
                 {
                   label: "Total purchases",
                   value: money(d.purchases),
-                  detail: "Stock received today",
+                  detail: `All purchase bills · Today ${money(d.purchases_today)}`,
                   icon: Truck,
                   color: "blue",
                   page: "Purchases",
@@ -329,7 +336,7 @@ export default function Dashboard() {
                   page: "Expenses & Cash",
                 },
                 {
-                  name: "Cash in register",
+                  name: "Cash balance",
                   n: "Private · unlock",
                   icon: ReceiptText,
                   page: "Expenses & Cash",
@@ -339,7 +346,7 @@ export default function Dashboard() {
                   className="mini-stat"
                   key={v.name}
                   onClick={() =>
-                    v.name === "Cash in register"
+                    v.name === "Cash balance"
                       ? setFinanceOpen(true)
                       : navigate(v.page)
                   }

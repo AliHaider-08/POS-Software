@@ -53,8 +53,7 @@ function categoryProfile(name: string): CategoryProfile | undefined {
 }
 
 export function getCategoryProductSuggestions(categoryName: string): string[] {
-  if (isMobileServiceCategory(categoryName))
-    return ["Easy Load", "Direct Payment"];
+  if (isMobileServiceCategory(categoryName)) return ["Easy Load"];
   if (isDiaperProduct(categoryName)) return ["Diapers", "Diaper pants"];
   switch (categoryProfile(categoryName)) {
     case "stationery":
@@ -161,7 +160,7 @@ export function getCategoryProductSuggestions(categoryName: string): string[] {
 }
 
 export function categorySubtypeDefaults(name: string): string[] {
-  if (isMobileServiceCategory(name)) return ["Easy Load", "Direct Payment"];
+  if (isMobileServiceCategory(name)) return ["Easy Load"];
   if (isDiaperProduct(name)) return [...diaperSizes];
   switch (categoryProfile(name)) {
     case "stationery":
